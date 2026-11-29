@@ -730,3 +730,11 @@ async function handleSendMessage() {
   }
 }
 </style>
+
+<style>
+/* 🌟 全局鎖定右側垂直捲軸軌道空間：防止切換分類或文章數較少時，捲軸消失導致整個網頁往右位移 */
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+</style>
