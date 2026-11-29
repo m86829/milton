@@ -49,22 +49,50 @@ const categories = computed(() => {
   return ['全部', ...Array.from(catSet)]
 })
 
-// 建立分類名稱與顏色的對應字典
+// 10 組等明度、低飽和、互不衝突的協調色票（Tailwind 700 階）
+const HARMONIOUS_PALETTE = [
+  '#15803D', // 01 森林綠（呼應網站主色）
+  '#0369A1', // 02 深海藍
+  '#6D28D9', // 03 紫羅蘭
+  '#0F766E', // 04 青碧色
+  '#B45309', // 05 暖琥珀
+  '#4338CA', // 06 靛青藍
+  '#BE123C', // 07 玫紅色
+  '#C2410C', // 08 赤陶橘
+  '#4D7C0F', // 09 橄欖青
+  '#475569'  // 10 冷岩灰
+]
+
+// 建立分類名稱與顏色的對應字典（優先讀取 Notion 填寫的 color，未填則自動依序分配協調色）
 const categoryColorMap = computed(() => {
   const map: Record<string, string> = {
-    '全部': '#ea580c'
+    '全部': '#123247' // 統一使用全站深海藍主色
   }
+
+  // 第一輪：先登記 Notion 中明確指定顏色的分類（忽略同步腳本預設的舊橘色 #ea580c）
   posts.value.forEach((p) => {
-    if (p.category && p.color && !map[p.category]) {
-      map[p.category] = p.color
+    const rawColor = p.color?.trim()
+    if (p.category && rawColor && rawColor.toLowerCase() !== '#ea580c' && !map[p.category]) {
+      map[p.category] = rawColor
     }
   })
+
+  // 第二輪：尚未指定顏色的分類，自動從 10 色票中依序分配
+  let paletteIdx = 0
+  posts.value.forEach((p) => {
+    if (p.category && !map[p.category]) {
+      map[p.category] = HARMONIOUS_PALETTE[paletteIdx % HARMONIOUS_PALETTE.length]
+      paletteIdx++
+    }
+  })
+
   return map
 })
 
 function getCategoryColor(cat: string): string {
-  return categoryColorMap.value[cat] || '#ea580c'
+  return categoryColorMap.value[cat] || '#15803D'
 }
+
 
 // 依選取分類篩選
 const filteredPosts = computed(() => {
@@ -118,12 +146,21 @@ const renderedContent = computed(() => {
   return currentDetail.value?.htmlContent || ''
 })
 
+// 輔助函式：同時捲回頂端（相容桌機 window 與手機版獨立分頁 .swipe-page-pane）
+function scrollBlogContainerToTop(behavior: ScrollBehavior = 'instant') {
+  window.scrollTo({ top: 0, behavior })
+  const blogPane = document.querySelector('.blog-page-wrapper') as HTMLElement | null
+  if (blogPane) {
+    blogPane.scrollTo({ top: 0, behavior })
+  }
+}
+
 // 點選文章：按需動態載入 public/posts/[id].json
 async function selectPost(id: string) {
   selectedPostId.value = id
   isBlogVisible.value = true
   emit('toggle-lock-scroll', true)
-  window.scrollTo({ top: 0, behavior: 'instant' })
+  scrollBlogContainerToTop('instant')
   requestAnimationFrame(() => {
     updateSidebarPosition()
   })
@@ -163,7 +200,7 @@ function backToList() {
   selectedPostId.value = null
   currentDetail.value = null
   emit('toggle-lock-scroll', false)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+  scrollBlogContainerToTop('smooth')
 }
 
 // 手勢向右滑動返回文章列表 (Swipe to Back)
@@ -285,7 +322,11 @@ onUnmounted(() => {
           <div class="row-left-col">
             <span
               class="row-category"
-              :style="{ color: post.color || '#ea580c' }"
+              :style="{
+                color: getCategoryColor(post.category),
+                backgroundColor: `color-mix(in srgb, ${getCategoryColor(post.category)} 9%, #ffffff)`,
+                borderColor: `color-mix(in srgb, ${getCategoryColor(post.category)} 25%, #ffffff)`
+              }"
             >
               {{ post.category }}
             </span>
@@ -344,8 +385,9 @@ onUnmounted(() => {
             <span
               class="post-category-tag"
               :style="{
-                backgroundColor: `${currentMeta?.color || '#ea580c'}18`,
-                color: currentMeta?.color || '#ea580c'
+                backgroundColor: `${getCategoryColor(currentMeta?.category || '')}14`,
+                color: getCategoryColor(currentMeta?.category || ''),
+                border: `1px solid ${getCategoryColor(currentMeta?.category || '')}30`
               }"
             >
               {{ currentMeta?.category }}
@@ -455,9 +497,9 @@ onUnmounted(() => {
 }
 
 .cat-tab-btn.active {
-  background: #ea580c;
+  background: #123247;
   color: #ffffff;
-  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.25);
+  box-shadow: 0 2px 8px rgba(18, 50, 71, 0.2);
 }
 
 .empty-state,
@@ -493,27 +535,29 @@ onUnmounted(() => {
 }
 
 .dense-post-row:hover .row-title {
-  color: #ea580c;
+  color: #15803d;
 }
 
 .row-left-col {
-  width: 220px;
+  width: 230px;
   flex-shrink: 0;
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   align-self: center;
-  gap: 40px;
+  gap: 16px;
 }
 
 .row-category {
-  width: 80px;
+  min-width: 96px;
   text-align: center;
   flex-shrink: 0;
-  font-size: 0.85rem;
-  color: #ea580c;
-  font-weight: 700;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
   white-space: nowrap;
 }
 

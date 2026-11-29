@@ -16,23 +16,31 @@ const tabs = ['about', 'solutions', 'home', 'portfolio', 'blog']
 const activeTabIndex = ref(0)
 
 // 🌟 區分桌機版與手機版（900px 為界線）
-const isMobile = ref(false)
+const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth <= 900 : false)
 function checkDeviceMode() {
   const wasMobile = isMobile.value
   isMobile.value = window.innerWidth <= 900
-  // 若從桌機縮小進入手機版，自動將水平捲軸對齊到當前分頁
+
   if (!wasMobile && isMobile.value) {
+    // 從桌機進入手機版：對齊水平捲軸，並重置外層 window 捲動
+    window.scrollTo(0, 0)
     nextTick(() => {
       if (scrollerRef.value) {
         scrollerRef.value.scrollLeft = activeTabIndex.value * scrollerRef.value.clientWidth
       }
+      syncBottomNavState()
     })
+  } else if (wasMobile && !isMobile.value) {
+    // 回到桌機版：確保導覽列展開
+    isNavVisible.value = true
+    nextTick(() => syncBottomNavState())
   }
 }
 
 const scrollerRef = ref<HTMLElement | null>(null)
 const isNavVisible = ref(true)
-let lastScrollY = 0
+const isNavScrolled = ref(false)
+const lastPaneScrollTop = ref<number[]>([0, 0, 0, 0, 0])
 let isClickScrolling = false
 
 // 控制手機版在文章詳情頁時是否凍結橫向滑動
@@ -46,17 +54,42 @@ const currentBannerTitle = computed(() => {
   const tab = tabs[activeTabIndex.value]
   if (tab === 'about') return '關於我'
   if (tab === 'solutions') return '解決方案'
-  if (tab === 'home') return '商業精選作品'
+  if (tab === 'home') return '工作專案'
   if (tab === 'portfolio') return '個人作品'
   if (tab === 'blog') return '部落格'
   return '關於我'
 })
 
+// 取得目前作用中的手機版獨立捲動容器（.swipe-page-pane）
+function getActivePaneEl(index = activeTabIndex.value): HTMLElement | null {
+  if (!scrollerRef.value) return null
+  const panes = scrollerRef.value.querySelectorAll('.swipe-page-pane')
+  return (panes[index] as HTMLElement) || null
+}
+
+// 同步更新底部按鈕組（▼ / ▲）與導覽列陰影狀態
+function syncBottomNavState() {
+  if (isMobile.value) {
+    const pane = getActivePaneEl()
+    if (!pane) return
+    const currentTop = pane.scrollTop
+    const maxScroll = Math.max(0, pane.scrollHeight - pane.clientHeight)
+    isAtContentBottom.value = currentTop >= maxScroll - 30
+    isNavScrolled.value = currentTop > 20
+  } else {
+    const currentScrollY = window.scrollY
+    const contentBottomY = getDesktopContentBottomY()
+    isAtContentBottom.value = currentScrollY >= contentBottomY - 40
+    isNavScrolled.value = currentScrollY > 20
+  }
+}
+
 // 點擊頂部導覽按鈕
 function changeTabByIndex(index: number) {
+  const isSameTab = activeTabIndex.value === index
   activeTabIndex.value = index
-  
-  // 🌟 只有在手機版才需要計算水平滑動位置
+  isNavVisible.value = true
+
   if (isMobile.value && scrollerRef.value) {
     isClickScrolling = true
     const pageWidth = scrollerRef.value.clientWidth
@@ -67,18 +100,24 @@ function changeTabByIndex(index: number) {
     setTimeout(() => {
       isClickScrolling = false
     }, 400)
+
+    // 若點擊的是「目前已經在看的分頁」或頂部導覽列，貼心平滑捲回該分頁最上方
+    const targetPane = getActivePaneEl(index)
+    if (targetPane && (isSameTab || targetPane.scrollTop > 0)) {
+      targetPane.scrollTo({ top: 0, behavior: 'smooth' })
+      lastPaneScrollTop.value[index] = 0
+    }
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-
-  // 切換頁面後顯示底部快速導覽按鈕組，並重算新頁面內容底部狀態
   nextTick(() => {
-    isAtContentBottom.value = 0 >= getCurrentContentBottomY() - 40
+    syncBottomNavState()
     showScrollNav.value = true
   })
 }
 
-// 手機版橫向滑動監聽
+// 手機版橫向滑動監聽（Threads 風格：各分頁保留各自獨立垂直位置，零跳躍、零截斷）
 function handleHorizontalScroll() {
   if (!isMobile.value || isClickScrolling || !scrollerRef.value) return
   const scrollLeft = scrollerRef.value.scrollLeft
@@ -88,55 +127,85 @@ function handleHorizontalScroll() {
   const newIndex = Math.round(scrollLeft / pageWidth)
   if (newIndex >= 0 && newIndex < tabs.length && newIndex !== activeTabIndex.value) {
     activeTabIndex.value = newIndex
+    // 切換分頁時自動展開頂端導覽列，讓使用者隨時掌握目前所在分頁
+    isNavVisible.value = true
 
-    // 剛左右切換分頁時，顯示底部兩個三角形並重算該頁面內容底部位置
     nextTick(() => {
-      isAtContentBottom.value = window.scrollY >= getCurrentContentBottomY() - 40
-      showScrollNav.value = true
+      syncBottomNavState()
+      const pane = getActivePaneEl(newIndex)
+      if (pane && pane.scrollTop > 180) {
+        showScrollNav.value = true
+      }
     })
   }
+}
+
+// 🌟 手機版：各分頁獨立垂直捲動監聽
+function handlePaneScroll(index: number, e: Event) {
+  if (!isMobile.value || index !== activeTabIndex.value) return
+  const pane = e.target as HTMLElement
+  const currentTop = pane.scrollTop
+  const prevTop = lastPaneScrollTop.value[index] || 0
+  const maxScroll = Math.max(0, pane.scrollHeight - pane.clientHeight)
+
+  isNavScrolled.value = currentTop > 20
+  isAtContentBottom.value = currentTop >= maxScroll - 30
+
+  if (currentTop < 50) {
+    isNavVisible.value = true
+    showScrollNav.value = false
+  } else if (currentTop > prevTop) {
+    // 往下看內容：自動收起頂部導覽列，顯示快速導覽雙三角形
+    isNavVisible.value = false
+    if (currentTop > 180) {
+      showScrollNav.value = true
+    }
+  } else if (currentTop < prevTop) {
+    // 往回滑：展開頂部導覽列，隱藏雙三角形
+    isNavVisible.value = true
+    showScrollNav.value = false
+  }
+
+  lastPaneScrollTop.value[index] = currentTop
 }
 
 // 控制底部導覽按鈕組（▼ 內容底部 / ▲ 回到頂部）顯示狀態
 const showScrollNav = ref(false)
 const isAtContentBottom = ref(false)
 
-// 取得當前分頁「實際有內容的最底部」目標 Y 座標
-function getCurrentContentBottomY(): number {
+// 桌機版：取得當前分頁「實際有內容的最底部」目標 Y 座標
+function getDesktopContentBottomY(): number {
   let activeContentEl: HTMLElement | null = null
-
-  if (isMobile.value && scrollerRef.value) {
-    // 手機版：抓取當前 activeTabIndex 對應的 section 裡面的實際頁面元件
-    const panes = scrollerRef.value.querySelectorAll('.swipe-page-pane')
-    const currentPane = panes[activeTabIndex.value] as HTMLElement | undefined
-    if (currentPane && currentPane.firstElementChild) {
-      activeContentEl = currentPane.firstElementChild as HTMLElement
-    }
-  } else {
-    // 桌機版：抓取目前顯示中的分頁元件
-    const desktopContainer = document.querySelector('.desktop-single-container')
-    if (desktopContainer) {
-      const children = Array.from(desktopContainer.children) as HTMLElement[]
-      activeContentEl = children.find((el) => el.style.display !== 'none') || null
-    }
+  const desktopContainer = document.querySelector('.desktop-single-container')
+  if (desktopContainer) {
+    const children = Array.from(desktopContainer.children) as HTMLElement[]
+    activeContentEl = children.find((el) => el.style.display !== 'none') || null
   }
 
   if (!activeContentEl) {
     return document.documentElement.scrollHeight - window.innerHeight
   }
 
-  // 計算該元件實際內容的最底部距離頁面頂端的絕對高度
   const rect = activeContentEl.getBoundingClientRect()
   const contentAbsoluteBottom = rect.top + window.scrollY + activeContentEl.offsetHeight
-
-  // 讓內容最底部剛好停在螢幕可視區域下方（預留 70px 給底部按鈕與呼吸空間）
   const targetY = contentAbsoluteBottom - window.innerHeight + 70
   return Math.max(0, targetY)
 }
 
-// 平滑捲動到當前分頁有內容的最底部
+// 平滑捲動到當前分頁有內容的最底部（手機版直接捲到該分頁 Footer 盡頭）
 function scrollToContentBottom() {
-  const targetY = getCurrentContentBottomY()
+  if (isMobile.value) {
+    const pane = getActivePaneEl()
+    if (pane) {
+      pane.scrollTo({
+        top: pane.scrollHeight,
+        behavior: 'smooth'
+      })
+    }
+    return
+  }
+
+  const targetY = getDesktopContentBottomY()
   window.scrollTo({
     top: targetY,
     behavior: 'smooth'
@@ -145,45 +214,57 @@ function scrollToContentBottom() {
 
 // 平滑捲動回到頁面最上方
 function scrollToTop() {
+  if (isMobile.value) {
+    const pane = getActivePaneEl()
+    if (pane) {
+      pane.scrollTo({
+        top: 0,
+        behavior: 'smooth'
+      })
+    }
+    return
+  }
+
   window.scrollTo({
     top: 0,
     behavior: 'smooth'
   })
 }
 
-// 智慧偵測垂直滾輪方向與是否已達內容底部
-function handleScroll() {
+// 桌機版：偵測 window 垂直滾輪方向與是否已達內容底部
+let lastDesktopScrollY = 0
+function handleDesktopWindowScroll() {
+  if (isMobile.value) return
   const currentScrollY = window.scrollY
-  const contentBottomY = getCurrentContentBottomY()
+  const contentBottomY = getDesktopContentBottomY()
 
-  // 判斷是否已經接近或超過該分頁有內容的最底部（誤差 40px 內）
+  isNavScrolled.value = currentScrollY > 20
   isAtContentBottom.value = currentScrollY >= contentBottomY - 40
 
   if (currentScrollY < 50) {
     isNavVisible.value = true
     showScrollNav.value = false
-  } else if (currentScrollY > lastScrollY) {
-    // 手指往上滑（頁面往下捲動）：隱藏頂部導覽列，並顯示快速跳轉按鈕組
+  } else if (currentScrollY > lastDesktopScrollY) {
     isNavVisible.value = false
     if (currentScrollY > 180) {
       showScrollNav.value = true
     }
   } else {
-    // 手指往下滑（頁面往上捲動）：展開頂部導覽列，自動隱藏按鈕組
     isNavVisible.value = true
     showScrollNav.value = false
   }
-  lastScrollY = currentScrollY
+  lastDesktopScrollY = currentScrollY
 }
 
 onMounted(() => { 
   checkDeviceMode()
   window.addEventListener('resize', checkDeviceMode)
-  window.addEventListener('scroll', handleScroll) 
+  window.addEventListener('scroll', handleDesktopWindowScroll, { passive: true }) 
   
   if (scrollerRef.value) {
     scrollerRef.value.scrollLeft = 0
   }
+  nextTick(() => syncBottomNavState())
 
   // 背景喚醒 Render 伺服器
   fetch('https://milton-rag-api.onrender.com/').catch(() => {})
@@ -191,7 +272,7 @@ onMounted(() => {
 
 onUnmounted(() => { 
   window.removeEventListener('resize', checkDeviceMode)
-  window.removeEventListener('scroll', handleScroll) 
+  window.removeEventListener('scroll', handleDesktopWindowScroll) 
 })
 
 // ==================== Milton AI 助理互動邏輯 ====================
@@ -273,9 +354,9 @@ async function handleSendMessage() {
 </script>
 
 <template>
-  <div class="designer-layout">
+  <div class="designer-layout" :class="{ 'mobile-app-shell': isMobile }">
     
-    <nav class="navbar" :class="{ 'nav-hidden': !isNavVisible, 'nav-scrolled': lastScrollY > 20 }">
+    <nav class="navbar" :class="{ 'nav-hidden': !isNavVisible, 'nav-scrolled': isNavScrolled }">
       <div class="nav-container">
         <div class="nav-logo" @click="changeTabByIndex(0)">
           MILTON HSU
@@ -296,23 +377,29 @@ async function handleSendMessage() {
       </div>
     </nav>
 
-    <div class="page-banner">
-      <div class="banner-overlay"></div>
-      <h1 class="banner-title">
-        {{ currentBannerTitle }}
-      </h1>
-    </div>
+    <!-- 🌟 模式 A：桌機版（維持原本單頁視窗捲動，完全不更動體驗） -->
+    <template v-if="!isMobile">
+      <div class="page-banner">
+        <div class="banner-overlay"></div>
+        <h1 class="banner-title">
+          {{ currentBannerTitle }}
+        </h1>
+      </div>
 
-    <!-- 🌟 模式 A：桌機版（純粹單頁切換，無水平並排容器，縮小視窗絕對不跑版） -->
-    <main v-if="!isMobile" class="desktop-single-container">
-      <AboutView v-show="activeTabIndex === 0" />
-      <SolutionsView v-show="activeTabIndex === 1" />
-      <PortfolioView v-show="activeTabIndex === 2" />
-      <PersonalPortfolioView v-show="activeTabIndex === 3" />
-      <BlogView v-show="activeTabIndex === 4" @toggle-lock-scroll="handleToggleLockScroll" />
-    </main>
+      <main class="desktop-single-container">
+        <AboutView v-show="activeTabIndex === 0" />
+        <SolutionsView v-show="activeTabIndex === 1" />
+        <PortfolioView v-show="activeTabIndex === 2" />
+        <PersonalPortfolioView v-show="activeTabIndex === 3" />
+        <BlogView v-show="activeTabIndex === 4" @toggle-lock-scroll="handleToggleLockScroll" />
+      </main>
 
-    <!-- 🌟 模式 B：手機/平板版（保留原本的 5 頁左右滑動切換體驗） -->
+      <footer class="site-footer">
+        <div>© 2026 MILTON-HSU All Rights Reserved.<br class="mobile-br" /> 聯絡信箱：m8682906@gmail.com</div>
+      </footer>
+    </template>
+
+    <!-- 🌟 模式 B：手機/平板版（Threads 風格：100dvh 獨立垂直捲動容器，5 頁各自擁有獨立底部與記憶位置） -->
     <main 
       v-else
       ref="scrollerRef" 
@@ -320,32 +407,63 @@ async function handleSendMessage() {
       :class="{ 'snap-locked': isScrollLocked }"
       @scroll.passive="handleHorizontalScroll"
     >
-      <section class="swipe-page-pane">
+      <section class="swipe-page-pane" @scroll.passive="handlePaneScroll(0, $event)">
+        <div class="page-banner">
+          <div class="banner-overlay"></div>
+          <h1 class="banner-title">關於我</h1>
+        </div>
         <AboutView />
+        <footer class="site-footer">
+          <div>© 2026 MILTON-HSU All Rights Reserved.<br class="mobile-br" /> 聯絡信箱：m8682906@gmail.com</div>
+        </footer>
       </section>
 
-      <section class="swipe-page-pane">
+      <section class="swipe-page-pane" @scroll.passive="handlePaneScroll(1, $event)">
+        <div class="page-banner">
+          <div class="banner-overlay"></div>
+          <h1 class="banner-title">解決方案</h1>
+        </div>
         <SolutionsView />
+        <footer class="site-footer">
+          <div>© 2026 MILTON-HSU All Rights Reserved.<br class="mobile-br" /> 聯絡信箱：m8682906@gmail.com</div>
+        </footer>
       </section>
 
-      <section class="swipe-page-pane">
+      <section class="swipe-page-pane" @scroll.passive="handlePaneScroll(2, $event)">
+        <div class="page-banner">
+          <div class="banner-overlay"></div>
+          <h1 class="banner-title">精選專案</h1>
+        </div>
         <PortfolioView />
+        <footer class="site-footer">
+          <div>© 2026 MILTON-HSU All Rights Reserved.<br class="mobile-br" /> 聯絡信箱：m8682906@gmail.com</div>
+        </footer>
       </section>
 
-      <section class="swipe-page-pane">
+      <section class="swipe-page-pane" @scroll.passive="handlePaneScroll(3, $event)">
+        <div class="page-banner">
+          <div class="banner-overlay"></div>
+          <h1 class="banner-title">個人作品</h1>
+        </div>
         <PersonalPortfolioView />
+        <footer class="site-footer">
+          <div>© 2026 MILTON-HSU All Rights Reserved.<br class="mobile-br" /> 聯絡信箱：m8682906@gmail.com</div>
+        </footer>
       </section>
 
-      <section class="swipe-page-pane blog-page-wrapper">
+      <section class="swipe-page-pane blog-page-wrapper" @scroll.passive="handlePaneScroll(4, $event)">
+        <div class="page-banner">
+          <div class="banner-overlay"></div>
+          <h1 class="banner-title">部落格</h1>
+        </div>
         <BlogView @toggle-lock-scroll="handleToggleLockScroll" />
+        <footer class="site-footer">
+          <div>© 2026 MILTON-HSU All Rights Reserved.<br class="mobile-br" /> 聯絡信箱：m8682906@gmail.com</div>
+        </footer>
       </section>
     </main>
 
-    <footer class="site-footer">
-      <div>© 2026 MILTON-HSU All Rights Reserved. 聯絡信箱：m8682906@gmail.com</div>
-    </footer>
-
-<!-- 底部正中央快速導覽按鈕組（左：內容最底端 / 右：頁面最頂端） -->
+    <!-- 底部正中央快速導覽按鈕組（左：內容最底端 / 右：頁面最頂端） -->
     <transition name="fade-btn">
       <div v-if="showScrollNav" class="scroll-nav-group">
         <button
@@ -437,6 +555,18 @@ async function handleSendMessage() {
   box-sizing: border-box;
 }
 
+/* 🌟 手機版 App Shell：鎖定外層 100dvh 滿版視窗，把垂直捲動交給各個分頁自己管理 */
+.designer-layout.mobile-app-shell {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background-color: #ffffff;
+}
+
 /* 🌟 桌機版單頁容器：乾淨獨立，沒有水平並排 */
 .desktop-single-container {
   width: 100%;
@@ -444,13 +574,15 @@ async function handleSendMessage() {
   box-sizing: border-box;
 }
 
-/* 🌟 手機/平板版橫向滑動容器 */
+/* 🌟 手機/平板版橫向滑動容器（填滿 100dvh，橫向滑動切換 5 個獨立滾動分頁） */
 .main-scroller-container {
   display: flex !important;
   flex-direction: row !important;
   flex-wrap: nowrap !important;
   width: 100% !important;
   max-width: 100% !important;
+  height: 100% !important;
+  flex: 1 1 0%;
   overflow-x: scroll !important;
   overflow-y: hidden !important;
   scroll-snap-type: x mandatory;
@@ -466,19 +598,26 @@ async function handleSendMessage() {
   touch-action: pan-y !important;
 }
 
+/* 🌟 每個分頁各自擁有獨立的垂直捲軸（滑到底就是自己的 Footer，完全零空白、零跳躍） */
 .swipe-page-pane {
   flex: 0 0 100% !important;
   width: 100% !important;
   min-width: 100% !important;
   max-width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
   box-sizing: border-box;
-  overflow-y: visible !important;
-  overflow-x: hidden;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   scroll-snap-align: start;
   scroll-snap-stop: always;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-@media (max-width: 768px) {
+/* 900px 以下（手機與平板模式）的導覽列與 Banner 適配 */
+@media (max-width: 900px) {
   .navbar {
     width: 100% !important;
     max-width: 100vw !important;
@@ -560,6 +699,23 @@ async function handleSendMessage() {
     border-bottom: 2.5px solid #15803d !important;
     font-weight: 800;
     opacity: 1 !important;
+  }
+
+  /* 每個獨立分頁內的 Banner 與 Footer 貼合調整 */
+  .swipe-page-pane .page-banner {
+    margin-top: 83px;
+    height: 120px;
+  }
+
+  .swipe-page-pane .banner-title {
+    font-size: 1.9rem;
+    letter-spacing: 3px;
+    line-height: 1;
+  }
+
+  .swipe-page-pane .site-footer {
+    margin-top: 1.5rem;
+    padding: 2rem 1rem 5.5rem 1rem;
   }
 }
 
