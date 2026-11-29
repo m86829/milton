@@ -41,13 +41,15 @@ function handleToggleLockScroll(locked: boolean) {
   isScrollLocked.value = locked
 }
 
-// 當前頁面的 Banner 標題
+// 當前頁面的 Banner 中文標題
 const currentBannerTitle = computed(() => {
   const tab = tabs[activeTabIndex.value]
-  if (tab === 'home') return 'WORK PORTFOLIO'
-  if (tab === 'portfolio') return 'PERSONAL PORTFOLIO'
-  if (tab === 'solutions') return 'SOLUTIONS & SERVICES'
-  return tab.toUpperCase()
+  if (tab === 'about') return '關於我'
+  if (tab === 'solutions') return '解決方案'
+  if (tab === 'home') return '商業精選作品'
+  if (tab === 'portfolio') return '個人作品'
+  if (tab === 'blog') return '部落格'
+  return '關於我'
 })
 
 // 點擊頂部導覽按鈕
@@ -68,6 +70,12 @@ function changeTabByIndex(index: number) {
   }
 
   window.scrollTo({ top: 0, behavior: 'smooth' })
+
+  // 切換頁面後顯示底部快速導覽按鈕組，並重算新頁面內容底部狀態
+  nextTick(() => {
+    isAtContentBottom.value = 0 >= getCurrentContentBottomY() - 40
+    showScrollNav.value = true
+  })
 }
 
 // 手機版橫向滑動監聽
@@ -80,18 +88,90 @@ function handleHorizontalScroll() {
   const newIndex = Math.round(scrollLeft / pageWidth)
   if (newIndex >= 0 && newIndex < tabs.length && newIndex !== activeTabIndex.value) {
     activeTabIndex.value = newIndex
+
+    // 剛左右切換分頁時，顯示底部兩個三角形並重算該頁面內容底部位置
+    nextTick(() => {
+      isAtContentBottom.value = window.scrollY >= getCurrentContentBottomY() - 40
+      showScrollNav.value = true
+    })
   }
 }
 
-// 智慧偵測垂直滾輪方向
+// 控制底部導覽按鈕組（▼ 內容底部 / ▲ 回到頂部）顯示狀態
+const showScrollNav = ref(false)
+const isAtContentBottom = ref(false)
+
+// 取得當前分頁「實際有內容的最底部」目標 Y 座標
+function getCurrentContentBottomY(): number {
+  let activeContentEl: HTMLElement | null = null
+
+  if (isMobile.value && scrollerRef.value) {
+    // 手機版：抓取當前 activeTabIndex 對應的 section 裡面的實際頁面元件
+    const panes = scrollerRef.value.querySelectorAll('.swipe-page-pane')
+    const currentPane = panes[activeTabIndex.value] as HTMLElement | undefined
+    if (currentPane && currentPane.firstElementChild) {
+      activeContentEl = currentPane.firstElementChild as HTMLElement
+    }
+  } else {
+    // 桌機版：抓取目前顯示中的分頁元件
+    const desktopContainer = document.querySelector('.desktop-single-container')
+    if (desktopContainer) {
+      const children = Array.from(desktopContainer.children) as HTMLElement[]
+      activeContentEl = children.find((el) => el.style.display !== 'none') || null
+    }
+  }
+
+  if (!activeContentEl) {
+    return document.documentElement.scrollHeight - window.innerHeight
+  }
+
+  // 計算該元件實際內容的最底部距離頁面頂端的絕對高度
+  const rect = activeContentEl.getBoundingClientRect()
+  const contentAbsoluteBottom = rect.top + window.scrollY + activeContentEl.offsetHeight
+
+  // 讓內容最底部剛好停在螢幕可視區域下方（預留 70px 給底部按鈕與呼吸空間）
+  const targetY = contentAbsoluteBottom - window.innerHeight + 70
+  return Math.max(0, targetY)
+}
+
+// 平滑捲動到當前分頁有內容的最底部
+function scrollToContentBottom() {
+  const targetY = getCurrentContentBottomY()
+  window.scrollTo({
+    top: targetY,
+    behavior: 'smooth'
+  })
+}
+
+// 平滑捲動回到頁面最上方
+function scrollToTop() {
+  window.scrollTo({
+    top: 0,
+    behavior: 'smooth'
+  })
+}
+
+// 智慧偵測垂直滾輪方向與是否已達內容底部
 function handleScroll() {
   const currentScrollY = window.scrollY
+  const contentBottomY = getCurrentContentBottomY()
+
+  // 判斷是否已經接近或超過該分頁有內容的最底部（誤差 40px 內）
+  isAtContentBottom.value = currentScrollY >= contentBottomY - 40
+
   if (currentScrollY < 50) {
     isNavVisible.value = true
+    showScrollNav.value = false
   } else if (currentScrollY > lastScrollY) {
+    // 手指往上滑（頁面往下捲動）：隱藏頂部導覽列，並顯示快速跳轉按鈕組
     isNavVisible.value = false
+    if (currentScrollY > 180) {
+      showScrollNav.value = true
+    }
   } else {
+    // 手指往下滑（頁面往上捲動）：展開頂部導覽列，自動隱藏按鈕組
     isNavVisible.value = true
+    showScrollNav.value = false
   }
   lastScrollY = currentScrollY
 }
@@ -204,12 +284,13 @@ async function handleSendMessage() {
           <div class="nav-menu-horizontal">
             <button :class="{ active: activeTabIndex === 0 }" @click="changeTabByIndex(0)">ABOUT</button>
             <button :class="{ active: activeTabIndex === 1 }" @click="changeTabByIndex(1)">SOLUTIONS</button>
-            <button :class="{ active: activeTabIndex === 2 }" @click="changeTabByIndex(2)">WORK PORTFOLIO</button>
-            <button :class="{ active: activeTabIndex === 3 }" @click="changeTabByIndex(3)">PERSONAL PORTFOLIO</button>
+            <button :class="{ active: activeTabIndex === 2 }" @click="changeTabByIndex(2)">
+              {{ isMobile ? 'WORK' : 'WORK PORTFOLIO' }}
+            </button>
+            <button :class="{ active: activeTabIndex === 3 }" @click="changeTabByIndex(3)">
+              {{ isMobile ? 'PERSONAL' : 'PERSONAL PORTFOLIO' }}
+            </button>
             <button :class="{ active: activeTabIndex === 4 }" @click="changeTabByIndex(4)">BLOG</button>
-          </div>
-          <div class="nav-social">
-            <a href="https://www.instagram.com/chengyi_hsich" target="_blank"><i class="fab fa-instagram"></i></a>
           </div>
         </div>
       </div>
@@ -263,6 +344,29 @@ async function handleSendMessage() {
     <footer class="site-footer">
       <div>© 2026 MILTON-HSU All Rights Reserved. 聯絡信箱：m8682906@gmail.com</div>
     </footer>
+
+<!-- 底部正中央快速導覽按鈕組（左：內容最底端 / 右：頁面最頂端） -->
+    <transition name="fade-btn">
+      <div v-if="showScrollNav" class="scroll-nav-group">
+        <button
+          class="scroll-circle-btn"
+          :disabled="isAtContentBottom"
+          title="前往本頁內容最底部"
+          aria-label="前往本頁內容最底部"
+          @click="scrollToContentBottom"
+        >
+          <span class="triangle-icon triangle-down">▼</span>
+        </button>
+        <button
+          class="scroll-circle-btn"
+          title="回到頁面最上方"
+          aria-label="回到頁面最上方"
+          @click="scrollToTop"
+        >
+          <span class="triangle-icon triangle-up">▲</span>
+        </button>
+      </div>
+    </transition>
 
     <!-- Milton AI 懸浮對話助理 -->
     <div class="milton-ai-widget">
@@ -378,8 +482,14 @@ async function handleSendMessage() {
   .navbar {
     width: 100% !important;
     max-width: 100vw !important;
-    padding: 10px 0 6px 0 !important;
+    height: auto !important;
+    min-height: 76px !important;
+    padding: 16px 0 8px 0 !important;
     box-sizing: border-box !important;
+  }
+
+  .nav-hidden {
+    transform: translateY(-100%) !important;
   }
 
   .nav-container {
@@ -391,7 +501,7 @@ async function handleSendMessage() {
     max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
-    gap: 8px !important;
+    gap: 10px !important;
     box-sizing: border-box !important;
   }
 
@@ -403,34 +513,135 @@ async function handleSendMessage() {
     padding: 0 !important;
     font-size: 1.15rem !important;
     font-weight: 800 !important;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.08em;
   }
 
   .nav-right-side {
     width: 100%;
     display: flex;
-    justify-content: flex-start;
+    justify-content: center;
+  }
+
+  .nav-social {
+    display: none !important;
   }
 
   .nav-menu-horizontal {
     display: flex;
-    gap: 12px;
-    overflow-x: auto;
-    white-space: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
     width: 100%;
-    padding: 0 22px 4px 22px;
+    padding: 0 14px;
     box-sizing: border-box;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .nav-menu-horizontal::-webkit-scrollbar {
-    display: none;
+    overflow: visible;
   }
 
   .nav-menu-horizontal button {
-    font-size: 0.82rem;
-    padding: 4px 6px;
-    flex-shrink: 0;
+    color: #64748b !important;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    padding: 4px 4px 6px 4px;
+    border-bottom: 2.5px solid transparent;
+    border-radius: 0 !important;
+    outline: none !important;
+    white-space: nowrap;
+    opacity: 1 !important;
+    transition: color 0.2s ease, border-color 0.2s ease;
+  }
+
+  .nav-menu-horizontal button:hover {
+    opacity: 1 !important;
+  }
+
+  .nav-menu-horizontal button.active {
+    color: #111111 !important;
+    border-bottom: 2.5px solid #15803d !important;
+    font-weight: 800;
+    opacity: 1 !important;
+  }
+}
+
+/* 底部正中央快速導覽按鈕組（左 ▼ 內容底部 / 右 ▲ 回到頂部） */
+.scroll-nav-group {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 999;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.scroll-circle-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(6px);
+  color: #123247;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: opacity 0.2s ease, background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scroll-circle-btn:hover:not(:disabled) {
+  background: #123247;
+  color: #ffffff;
+  border-color: #123247;
+  transform: translateY(-2px);
+}
+
+.scroll-circle-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.scroll-circle-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.triangle-icon {
+  font-size: 0.65rem;
+  line-height: 1;
+}
+
+.triangle-up {
+  transform: translateY(-1px);
+}
+
+.triangle-down {
+  transform: translateY(1px);
+}
+
+.fade-btn-enter-active,
+.fade-btn-leave-active {
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.fade-btn-enter-from,
+.fade-btn-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(10px);
+}
+
+@media (max-width: 768px) {
+  .scroll-nav-group {
+    bottom: 18px;
+    gap: 8px;
+  }
+
+  .scroll-circle-btn {
+    width: 34px;
+    height: 34px;
   }
 }
 
@@ -713,10 +924,27 @@ async function handleSendMessage() {
   transform: translateY(16px) scale(0.96);
 }
 
-@media (max-width: 480px) {
+@media (max-width: 768px) {
   .milton-ai-widget {
     bottom: 20px !important;
     right: 16px !important;
+  }
+
+  .ai-launcher-btn {
+    width: 50px !important;
+    height: 50px !important;
+    padding: 0 !important;
+    justify-content: center !important;
+    border-radius: 50% !important;
+  }
+
+  .launcher-label {
+    display: none !important;
+  }
+
+  .launcher-icon {
+    font-size: 1.3rem !important;
+    line-height: 1 !important;
   }
 
   .milton-chat-card {

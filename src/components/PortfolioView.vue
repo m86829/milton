@@ -1,8 +1,7 @@
 <template>
   <section class="portfolio-container fade-in">
     <div class="portfolio-header">
-      <h2 class="section-title">精選作品</h2>
-      <p class="section-desc">好的排版不只好看，更能讓內容被讀懂~</p>
+      <p class="section-desc">好的排版不只好看，更能讓內容被讀懂</p>
     </div>
 
     <!-- 作品清單列表 -->
@@ -572,20 +571,16 @@ onUnmounted(() => {
 
 .portfolio-header {
   text-align: center;
-  margin-bottom: 2.5rem;
-}
-
-.section-title {
-  font-size: 2.5rem;
-  font-weight: 700;
-  color: #123247;
-  margin-bottom: 0.5rem;
+  margin: 0.5rem 0 2.5rem;
 }
 
 .section-desc {
-  color: #144f77;
-  font-size: 1.5rem;
+  color: #1e293b;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   line-height: 1.7;
+  margin: 0;
 }
 
 .projects-list {
@@ -956,11 +951,8 @@ onUnmounted(() => {
     overflow-x: hidden !important;
   }
 
-  .section-title {
-    font-size: 1.8rem !important;
-  }
   .section-desc {
-    font-size: 1rem !important;
+    font-size: 1.05rem !important;
     padding: 0 0.5rem;
   }
 
