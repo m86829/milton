@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import postsIndexData from '../data/posts-index.json'
 
 // 通知外層父容器 (App.vue) 是否需要鎖定/解鎖水平切換
@@ -146,6 +146,10 @@ const renderedContent = computed(() => {
   return currentDetail.value?.htmlContent || ''
 })
 
+// 記憶離開文章列表前的捲動位置（分別記錄桌機 window 與手機版 .blog-page-wrapper）
+const savedWindowScrollY = ref(0)
+const savedPaneScrollTop = ref(0)
+
 // 輔助函式：同時捲回頂端（相容桌機 window 與手機版獨立分頁 .swipe-page-pane）
 function scrollBlogContainerToTop(behavior: ScrollBehavior = 'instant') {
   window.scrollTo({ top: 0, behavior })
@@ -157,6 +161,13 @@ function scrollBlogContainerToTop(behavior: ScrollBehavior = 'instant') {
 
 // 點選文章：按需動態載入 public/posts/[id].json
 async function selectPost(id: string) {
+  // 🌟 只有在「從文章列表點進文章」時才記錄位置（在文章內點上一篇/下一篇不覆蓋列表位置）
+  if (!selectedPostId.value) {
+    savedWindowScrollY.value = window.scrollY
+    const blogPane = document.querySelector('.blog-page-wrapper') as HTMLElement | null
+    savedPaneScrollTop.value = blogPane ? blogPane.scrollTop : 0
+  }
+
   selectedPostId.value = id
   isBlogVisible.value = true
   emit('toggle-lock-scroll', true)
@@ -196,11 +207,18 @@ async function selectPost(id: string) {
   }
 }
 
-function backToList() {
+async function backToList() {
   selectedPostId.value = null
   currentDetail.value = null
   emit('toggle-lock-scroll', false)
-  scrollBlogContainerToTop('smooth')
+
+  // 🌟 等列表 DOM 重新渲染完成後，精準恢復離開前的位置
+  await nextTick()
+  window.scrollTo({ top: savedWindowScrollY.value, behavior: 'instant' })
+  const blogPane = document.querySelector('.blog-page-wrapper') as HTMLElement | null
+  if (blogPane) {
+    blogPane.scrollTo({ top: savedPaneScrollTop.value, behavior: 'instant' })
+  }
 }
 
 // 手勢向右滑動返回文章列表 (Swipe to Back)
@@ -234,8 +252,20 @@ function scrollToHeading(id: string) {
 // 動態計算左側目錄的頂部距離，並偵測 Blog 分頁是否在目前螢幕中
 const sidebarTop = ref<number>(360)
 const isBlogVisible = ref<boolean>(true)
+const isScrollingArticle = ref<boolean>(false)
+let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null
 let visibilityObserver: IntersectionObserver | null = null
 let isTicking = false
+
+// 偵測文章滑動：滑動中隱藏左側懸浮 < 按鈕，停下 260ms 後自動顯示
+function handleArticleScrollActivity() {
+  if (!selectedPostId.value) return
+  isScrollingArticle.value = true
+  if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
+  scrollIdleTimer = setTimeout(() => {
+    isScrollingArticle.value = false
+  }, 260)
+}
 
 function updateSidebarPosition() {
   if (window.innerWidth <= 1050 || isTicking) return
@@ -253,6 +283,7 @@ function updateSidebarPosition() {
 onMounted(() => {
   updateSidebarPosition()
   window.addEventListener('scroll', updateSidebarPosition, { passive: true })
+  window.addEventListener('scroll', handleArticleScrollActivity, { capture: true, passive: true })
   window.addEventListener('resize', updateSidebarPosition, { passive: true })
 
   // 監聽 Blog 區塊是否還在目前視窗內（切換去別的分頁時自動隱藏目錄）
@@ -274,7 +305,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('scroll', updateSidebarPosition)
+  window.removeEventListener('scroll', handleArticleScrollActivity, { capture: true })
   window.removeEventListener('resize', updateSidebarPosition)
+  if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
   if (visibilityObserver) {
     visibilityObserver.disconnect()
   }
@@ -350,7 +383,21 @@ onUnmounted(() => {
       @touchstart.passive="handleTouchStart"
       @touchend.passive="handleTouchEnd"
     >
-      <!-- 左側固定目錄欄 -->
+      <!-- 🌟 手機／平板專用：螢幕正中央最左側極簡懸浮返回鈕（滑動時隱藏，停下時浮現） -->
+      <button
+        v-show="isBlogVisible"
+        class="mobile-edge-back-btn"
+        :class="{ 'is-scrolling-hidden': isScrollingArticle }"
+        title="返回文章列表"
+        aria-label="返回文章列表"
+        @click="backToList"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6" />
+        </svg>
+      </button>
+
+      <!-- 左側固定目錄欄（桌機版顯示） -->
       <aside
         v-show="isBlogVisible"
         class="detail-sidebar"
@@ -612,6 +659,11 @@ onUnmounted(() => {
   overflow-y: auto;
   padding-right: 12px;
   z-index: 20;
+}
+
+/* 桌機版預設隱藏手機專用左側懸浮返回鈕 */
+.mobile-edge-back-btn {
+  display: none;
 }
 
 .back-link-btn {
@@ -921,15 +973,50 @@ onUnmounted(() => {
     padding-left: 0 !important;
   }
 
+  /* 手機版隱藏原本上方文字返回欄，改用畫面正中央最左側懸浮 < 按鈕 */
   .detail-sidebar {
-    position: static;
-    width: 100%;
-    max-height: none;
-    overflow-y: visible;
+    display: none !important;
   }
 
-  .toc-wrapper {
-    display: none;
+  .mobile-edge-back-btn {
+    position: fixed;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 950;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(203, 213, 225, 0.85);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+    color: #111111;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    opacity: 1;
+    pointer-events: auto;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.22s ease, transform 0.22s ease, background-color 0.18s ease;
+  }
+
+  .mobile-edge-back-btn.is-scrolling-hidden {
+    opacity: 0;
+    transform: translate(-12px, -50%);
+    pointer-events: none;
+  }
+
+  .mobile-edge-back-btn svg {
+    transform: translateX(-1px);
+  }
+
+  .mobile-edge-back-btn:active {
+    transform: translateY(-50%) scale(0.9);
+    background: rgba(241, 245, 249, 0.96);
   }
 
   .post-pagination-section {
