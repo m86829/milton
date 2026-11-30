@@ -155,24 +155,27 @@ const isMobileViewport = ref(typeof window !== 'undefined' ? window.innerWidth <
 const dragOffsetX = ref(0)
 const isDraggingSheet = ref(false)
 const isClosingSheet = ref(false)
+const hasEnteredSheet = ref(false)
 
 // 計算手機版文章卡片即時位移樣式（桌機版不套用 transform，確保內部 fixed 目錄欄正常）
 const mobileSheetStyle = computed(() => {
+  if (!isMobileViewport.value) return {}
+
   if (isClosingSheet.value) {
     return {
-      transform: 'translateX(100%)',
+      transform: 'translate3d(100%, 0, 0)',
       transition: 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)'
     }
   }
   if (isDraggingSheet.value) {
     return {
-      transform: `translateX(${dragOffsetX.value}px)`,
+      transform: `translate3d(${dragOffsetX.value}px, 0, 0)`,
       transition: 'none'
     }
   }
-  if (dragOffsetX.value > 0) {
+  if (hasEnteredSheet.value) {
     return {
-      transform: 'translateX(0px)',
+      transform: 'translate3d(0, 0, 0)',
       transition: 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)'
     }
   }
@@ -198,9 +201,17 @@ async function selectPost(id: string) {
   dragOffsetX.value = 0
   isDraggingSheet.value = false
   isClosingSheet.value = false
+  hasEnteredSheet.value = false
   selectedPostId.value = id
   isBlogVisible.value = true
   emit('toggle-lock-scroll', true)
+
+  // 進場動畫播完後永久解除 CSS animation，避免後續拖曳放開時重播閃跳
+  setTimeout(() => {
+    if (selectedPostId.value === id) {
+      hasEnteredSheet.value = true
+    }
+  }, 290)
 
   await nextTick()
   scrollArticleToTop()
@@ -305,13 +316,13 @@ function handleTouchEnd() {
 
   const elapsed = Date.now() - touchStartTime
   const velocityX = dragOffsetX.value / Math.max(elapsed, 1)
-  const threshold = window.innerWidth * 0.25
+  const threshold = window.innerWidth * 0.32
 
   isDraggingSheet.value = false
   gestureAxis = 'none'
 
-  // 往右滑超過螢幕 25% 或快速輕撥即順勢滑出返回，否則彈回原位
-  if (dragOffsetX.value > threshold || (dragOffsetX.value > 45 && velocityX > 0.45)) {
+  // 往右滑超過螢幕 32% 或快速輕撥即順勢滑出返回，否則彈回原位
+  if (dragOffsetX.value > threshold || (dragOffsetX.value > 55 && velocityX > 0.5)) {
     backToList()
   } else {
     dragOffsetX.value = 0
@@ -456,7 +467,7 @@ onUnmounted(() => {
         v-if="selectedPostId"
         ref="articleSheetRef"
         class="post-detail-layout"
-        :class="{ 'is-dragging-sheet': isDraggingSheet || dragOffsetX > 0 || isClosingSheet }"
+        :class="{ 'is-dragging-sheet': hasEnteredSheet || isDraggingSheet || dragOffsetX > 0 || isClosingSheet }"
         :style="mobileSheetStyle"
         @touchstart.passive="handleTouchStart"
         @touchmove="handleTouchMove"

@@ -575,7 +575,7 @@ async function handleSendMessage() {
     #ffffff 83px,
     #2c4257 83px,
     #2c4257 203px,
-    #ffffff 203px
+    #f8fafc 203px
   );
 }
 
@@ -723,9 +723,9 @@ async function handleSendMessage() {
     background-color: #2c4257;
   }
 
-  /* 確保各分頁 Banner 下方的內容區與頁尾都有純白實體底色，往下滑動時不會透出外層 Banner 托底色 */
+/* 確保各分頁 Banner 下方的內容區與頁尾都有冷調微灰白實體底色，往下滑動時不會透出外層 Banner 托底色 */
   .swipe-page-pane > :not(.page-banner) {
-    background-color: #ffffff;
+    background-color: #f8fafc;
     position: relative;
     z-index: 1;
   }
