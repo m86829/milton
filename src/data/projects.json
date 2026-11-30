@@ -10,9 +10,10 @@
       "url": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-before.pdf",
       "image": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-before.pdf",
       "previews": [
-        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-before-p1.png",
-        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-before-p2.png"
-      ]
+        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-before-p1.webp",
+        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-before-p2.webp"
+      ],
+      "pageCount": 91
     },
     "after": {
       "title": "",
@@ -20,9 +21,10 @@
       "url": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-after.pdf",
       "image": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-after.pdf",
       "previews": [
-        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-after-p1.png",
-        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-after-p2.png"
-      ]
+        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-after-p1.webp",
+        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-after-p2.webp"
+      ],
+      "pageCount": 86
     }
   },
   {
@@ -35,14 +37,16 @@
       "pdfUrl": "",
       "url": "",
       "image": "",
-      "previews": []
+      "previews": [],
+      "pageCount": 0
     },
     "after": {
       "title": "",
       "pdfUrl": "https://www.youtube.com/watch?v=iw7LrocBaJU",
       "url": "https://www.youtube.com/watch?v=iw7LrocBaJU",
       "image": "https://www.youtube.com/watch?v=iw7LrocBaJU",
-      "previews": []
+      "previews": [],
+      "pageCount": 0
     }
   },
   {
@@ -55,14 +59,16 @@
       "pdfUrl": "",
       "url": "",
       "image": "",
-      "previews": []
+      "previews": [],
+      "pageCount": 0
     },
     "after": {
       "title": "",
       "pdfUrl": "https://www.youtube.com/watch?v=OCmf5VVcbwE",
       "url": "https://www.youtube.com/watch?v=OCmf5VVcbwE",
       "image": "https://www.youtube.com/watch?v=OCmf5VVcbwE",
-      "previews": []
+      "previews": [],
+      "pageCount": 0
     }
   },
   {
@@ -75,14 +81,16 @@
       "pdfUrl": "",
       "url": "",
       "image": "",
-      "previews": []
+      "previews": [],
+      "pageCount": 0
     },
     "after": {
       "title": "",
       "pdfUrl": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.png",
       "url": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.png",
       "image": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.png",
-      "previews": []
+      "previews": [],
+      "pageCount": 0
     }
   },
   {
@@ -95,14 +103,16 @@
       "pdfUrl": "",
       "url": "",
       "image": "",
-      "previews": []
+      "previews": [],
+      "pageCount": 0
     },
     "after": {
       "title": "",
       "pdfUrl": "https://youtu.be/g8YheiGdbPE",
       "url": "https://youtu.be/g8YheiGdbPE",
       "image": "https://youtu.be/g8YheiGdbPE",
-      "previews": []
+      "previews": [],
+      "pageCount": 0
     }
   },
   {
@@ -116,9 +126,10 @@
       "url": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-before.pdf",
       "image": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-before.pdf",
       "previews": [
-        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-before-p1.png",
-        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-before-p2.png"
-      ]
+        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-before-p1.webp",
+        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-before-p2.webp"
+      ],
+      "pageCount": 14
     },
     "after": {
       "title": "",
@@ -126,9 +137,10 @@
       "url": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-after.pdf",
       "image": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-after.pdf",
       "previews": [
-        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-after-p1.png",
-        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-after-p2.png"
-      ]
+        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-after-p1.webp",
+        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-after-p2.webp"
+      ],
+      "pageCount": 18
     }
   }
 ]

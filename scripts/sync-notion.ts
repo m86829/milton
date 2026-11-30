@@ -157,21 +157,45 @@ function downloadFile(url: string, destPath: string): Promise<void> {
     })
 }
 
-// 使用 Chrome + 瀏覽器內建 PDF.js 進行精確「單頁」繪製與截圖
-async function generatePdfPreviews(pdfFilePath: string, baseName: string): Promise<string[]> {
-    const previewUrls: string[] = []
-    const p1File = `${baseName}-p1.png`
-    const p2File = `${baseName}-p2.png`
-    const p1Path = path.join(PREVIEWS_DIR, p1File)
-    const p2Path = path.join(PREVIEWS_DIR, p2File)
+// 讀取既有 projects.json 的頁數快取，避免每次同步都重新啟動瀏覽器算頁數
+const existingPageCountCache = new Map<string, number>()
+try {
+    const existingJsonPath = path.join(DATA_DIR, 'projects.json')
+    if (fs.existsSync(existingJsonPath)) {
+        const oldProjects = JSON.parse(fs.readFileSync(existingJsonPath, 'utf-8'))
+        for (const p of oldProjects) {
+            if (p.before?.pageCount) existingPageCountCache.set(`project-${p.id}-before`, p.before.pageCount)
+            if (p.after?.pageCount) existingPageCountCache.set(`project-${p.id}-after`, p.after.pageCount)
+        }
+    }
+} catch {
+    // 忽略初次無舊檔的情況
+}
 
-    if (fs.existsSync(p1Path) && fs.existsSync(p2Path)) {
-        return [`/previews/${p1File}`, `/previews/${p2File}`]
+// 使用 Chrome + 瀏覽器內建 PDF.js 進行全頁高清 WebP 輸出（同時作為手機端零閃爍瀏覽器與封面縮圖）
+async function generatePdfPreviews(pdfFilePath: string, baseName: string): Promise<{ previews: string[]; pageCount: number }> {
+    // 快速檢查：若快取已有總頁數，且每一頁 .webp 都存在於硬碟，直接秒跳過
+    const cachedCount = existingPageCountCache.get(baseName)
+    if (cachedCount && cachedCount > 0) {
+        let allExist = true
+        for (let i = 1; i <= cachedCount; i++) {
+            if (!fs.existsSync(path.join(PREVIEWS_DIR, `${baseName}-p${i}.webp`))) {
+                allExist = false
+                break
+            }
+        }
+        if (allExist) {
+            const coverPreviews = Array.from({ length: Math.min(cachedCount, 2) }, (_, idx) => `/previews/${baseName}-p${idx + 1}.webp`)
+            return { previews: coverPreviews, pageCount: cachedCount }
+        }
     }
 
+    const previewUrls: string[] = []
+    let totalPages = 0
     let browser = null
+
     try {
-        console.log(`    🚀 啟動 Chrome 精準渲染單頁縮圖: ${baseName}...`)
+        console.log(`    🚀 啟動 Chrome 渲染全頁高清 WebP: ${baseName}...`)
         browser = await puppeteer.launch({
             headless: true,
             args: ['--no-sandbox', '--disable-setuid-sandbox']
@@ -214,17 +238,20 @@ async function generatePdfPreviews(pdfFilePath: string, baseName: string): Promi
             async function renderSinglePage(pageNum) {
               const page = await pdfDoc.getPage(pageNum);
               const rotation = page.rotate || 0;
-              const viewport = page.getViewport({ scale: 2.0, rotation });
+              const baseViewport = page.getViewport({ scale: 1.0, rotation });
+              // 鎖定輸出寬度至少 1200px（手機 Retina 2x~3x 超採樣清晰度，放大細字依然銳利）
+              const targetScale = Math.max(1.8, Math.min(2.4, 1240 / baseViewport.width));
+              const viewport = page.getViewport({ scale: targetScale, rotation });
               const canvas = document.getElementById('pdf-canvas');
               const ctx = canvas.getContext('2d');
-              canvas.width = viewport.width;
-              canvas.height = viewport.height;
+              canvas.width = Math.round(viewport.width);
+              canvas.height = Math.round(viewport.height);
               
               ctx.fillStyle = '#ffffff';
               ctx.fillRect(0, 0, canvas.width, canvas.height);
 
               await page.render({ canvasContext: ctx, viewport: viewport }).promise;
-              return { width: viewport.width, height: viewport.height };
+              return { width: canvas.width, height: canvas.height };
             }
           </script>
         </body>
@@ -232,51 +259,62 @@ async function generatePdfPreviews(pdfFilePath: string, baseName: string): Promi
         `
 
         await page.setContent(htmlContent, { waitUntil: 'load' })
-        const totalPages = await page.evaluate((b64) => (window as any).initPdf(b64), pdfBase64)
-        const pagesToExtract = Math.min(totalPages, 2)
+        totalPages = await page.evaluate((b64) => (window as any).initPdf(b64), pdfBase64)
 
-        for (let pageNum = 1; pageNum <= pagesToExtract; pageNum++) {
-            const currentFileName = `${baseName}-p${pageNum}.png`
+        for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+            const currentFileName = `${baseName}-p${pageNum}.webp`
             const currentFilePath = path.join(PREVIEWS_DIR, currentFileName)
             const publicUrl = `/previews/${currentFileName}`
 
-            if (fs.existsSync(currentFilePath)) {
-                previewUrls.push(publicUrl)
-                continue
+            if (!fs.existsSync(currentFilePath)) {
+                await page.evaluate((p) => (window as any).renderSinglePage(p), pageNum)
+
+                const canvasElement = await page.$('#pdf-canvas')
+                if (canvasElement) {
+                    await canvasElement.screenshot({
+                        path: currentFilePath,
+                        type: 'webp',
+                        quality: 84
+                    })
+                    if (pageNum === 1 || pageNum === totalPages || pageNum % 10 === 0) {
+                        console.log(`    🖼️ 已產出 WebP (${pageNum}/${totalPages}): ${currentFileName}`)
+                    }
+                }
             }
 
-            await page.evaluate((p) => (window as any).renderSinglePage(p), pageNum)
-
-            const canvasElement = await page.$('#pdf-canvas')
-            if (canvasElement) {
-                await canvasElement.screenshot({
-                    path: currentFilePath,
-                    type: 'png'
-                })
-                console.log(`    🖼️ 成功產生精準單頁截圖: ${currentFileName} (第 ${pageNum} 頁)`)
+            // 前 2 頁作為未點開遮罩前的封面縮圖
+            if (pageNum <= 2 && fs.existsSync(currentFilePath)) {
                 previewUrls.push(publicUrl)
             }
         }
+
+        // 清理舊版遺留的 -p1.png / -p2.png（避免佔用多餘空間）
+        for (const legacyIdx of [1, 2]) {
+            const legacyPng = path.join(PREVIEWS_DIR, `${baseName}-p${legacyIdx}.png`)
+            if (fs.existsSync(legacyPng)) {
+                fs.unlinkSync(legacyPng)
+            }
+        }
     } catch (err) {
-        console.error(`    ⚠️ Chrome 截圖失敗 (${baseName}):`, err)
+        console.error(`    ⚠️ Chrome WebP 轉檔失敗 (${baseName}):`, err)
     } finally {
         if (browser) {
             await browser.close()
         }
     }
 
-    return previewUrls
+    return { previews: previewUrls, pageCount: totalPages }
 }
 
 // 輔助函式：解析並下載 Notion File / Link
 async function handleFileProperty(files: any[], prefix: string) {
-    if (!files || files.length === 0) return { mediaUrl: '', previews: [] }
+    if (!files || files.length === 0) return { mediaUrl: '', previews: [], pageCount: 0 }
     const rawUrl = files[0].file?.url || files[0].external?.url
-    if (!rawUrl) return { mediaUrl: '', previews: [] }
+    if (!rawUrl) return { mediaUrl: '', previews: [], pageCount: 0 }
 
     if (/youtube\.com|youtu\.be/i.test(rawUrl)) {
         console.log(`  🎬 識別為 YouTube: ${rawUrl}`)
-        return { mediaUrl: rawUrl, previews: [] }
+        return { mediaUrl: rawUrl, previews: [], pageCount: 0 }
     }
 
     const cleanUrl = rawUrl.split('?')[0].toLowerCase()
@@ -298,13 +336,16 @@ async function handleFileProperty(files: any[], prefix: string) {
         }
 
         let previews: string[] = []
+        let pageCount = 0
         if (ext === 'pdf') {
-            previews = await generatePdfPreviews(localFilePath, prefix)
+            const result = await generatePdfPreviews(localFilePath, prefix)
+            previews = result.previews
+            pageCount = result.pageCount
         }
-        return { mediaUrl: publicUrl, previews }
+        return { mediaUrl: publicUrl, previews, pageCount }
     } catch (err) {
         console.error(`  ⚠️ 下載檔案失敗 (${fileName}):`, err)
-        return { mediaUrl: '', previews: [] }
+        return { mediaUrl: '', previews: [], pageCount: 0 }
     }
 }
 
@@ -483,6 +524,7 @@ async function syncNotionProjects() {
                 url: beforeData.mediaUrl,
                 image: beforeData.mediaUrl,
                 previews: beforeData.previews,
+                pageCount: beforeData.pageCount,
             },
             after: {
                 title: afterTitle,
@@ -490,6 +532,7 @@ async function syncNotionProjects() {
                 url: afterData.mediaUrl,
                 image: afterData.mediaUrl,
                 previews: afterData.previews,
+                pageCount: afterData.pageCount,
             },
         })
     }

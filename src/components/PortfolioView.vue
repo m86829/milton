@@ -26,7 +26,12 @@
 
         <!-- 內容容器：依據是否有 Before 自動切換單欄/雙欄 -->
         <div class="comparison-wrapper">
-          <div class="comparison-grid" :class="{ 'single-column-grid': !hasBefore(project) }">
+          <div 
+            :ref="el => setGridRef(project.id, el)"
+            class="comparison-grid" 
+            :class="{ 'single-column-grid': !hasBefore(project) }"
+            @scroll.passive="onComparisonScroll(project.id, $event)"
+          >
             
             <!-- 左側：改之前 (Before) -->
             <div v-if="hasBefore(project)" class="comparison-column">
@@ -50,39 +55,44 @@
 
                 <!-- 2. PDF 文件預覽 -->
                 <template v-else-if="isPdf(project.before)">
-                  <!-- 手機版：使用 vue-pdf-embed 畫布與分頁控制器 -->
+                  <!-- 手機版：全頁高清 WebP 圖片瀏覽器 + 智慧優先全頁預載（零閃爍、零閃退） -->
                   <div v-if="isMobile" class="pdf-render-box">
-                    <vue-pdf-embed 
-                      v-if="shouldRenderPdf(project.id)"
-                      :source="getMediaUrl(project.before)" 
-                      :page="pdfPages[project.id + '-before'] || 1"
-                      @loaded="onPdfLoaded($event, project.id + '-before')"
-                      class="custom-pdf-canvas"
+                    <div
+                      v-if="shouldRenderPdf(project.id) && !getActiveWebpSrc(project.id, 'before', project.before)"
+                      class="pdf-loading-placeholder"
+                    >
+                      載入中，請稍後~
+                    </div>
+                    <img
+                      v-if="shouldRenderPdf(project.id) && getActiveWebpSrc(project.id, 'before', project.before)"
+                      :src="getActiveWebpSrc(project.id, 'before', project.before)"
+                      class="custom-pdf-webp"
+                      :alt="`${project.title} Before 第 ${pdfPages[project.id + '-before'] || 1} 頁`"
                     />
-                    <div class="pdf-pagination-bar" v-if="shouldRenderPdf(project.id) && pdfTotalPages[project.id + '-before'] > 1">
+                    <div class="pdf-pagination-bar" v-if="shouldRenderPdf(project.id) && getSideTotalPages(project.id, 'before', project.before) > 1">
                       <button 
                         class="jump-btn"
                         title="倒退 5 頁"
                         :disabled="(pdfPages[project.id + '-before'] || 1) <= 1"
-                        @click.stop="jumpPrev5Pages(project.id + '-before')"
-                      >⏪</button>
+                        @click.stop="jumpPrev5Pages(project.id, 'before', project.before)"
+                      >◀◀</button>
                       <button 
                         :disabled="(pdfPages[project.id + '-before'] || 1) <= 1"
-                        @click.stop="prevPdfPage(project.id + '-before')"
+                        @click.stop="prevPdfPage(project.id, 'before', project.before)"
                       >◀</button>
                       <span class="page-indicator">
-                        {{ pdfPages[project.id + '-before'] || 1 }} / {{ pdfTotalPages[project.id + '-before'] }}
+                        {{ pdfPages[project.id + '-before'] || 1 }} / {{ getSideTotalPages(project.id, 'before', project.before) }}
                       </span>
                       <button 
-                        :disabled="(pdfPages[project.id + '-before'] || 1) >= pdfTotalPages[project.id + '-before']"
-                        @click.stop="nextPdfPage(project.id + '-before')"
+                        :disabled="(pdfPages[project.id + '-before'] || 1) >= getSideTotalPages(project.id, 'before', project.before)"
+                        @click.stop="nextPdfPage(project.id, 'before', project.before)"
                       >▶</button>
                       <button 
                         class="jump-btn"
                         title="前進 5 頁"
-                        :disabled="(pdfPages[project.id + '-before'] || 1) >= pdfTotalPages[project.id + '-before']"
-                        @click.stop="jumpNext5Pages(project.id + '-before')"
-                      >⏩</button>
+                        :disabled="(pdfPages[project.id + '-before'] || 1) >= getSideTotalPages(project.id, 'before', project.before)"
+                        @click.stop="jumpNext5Pages(project.id, 'before', project.before)"
+                      >▶▶</button>
                     </div>
                   </div>
 
@@ -137,39 +147,44 @@
 
                 <!-- 2. PDF 文件預覽 -->
                 <template v-else-if="isPdf(project.after)">
-                  <!-- 手機版：使用 vue-pdf-embed 畫布與分頁控制器 -->
+                  <!-- 手機版：全頁高清 WebP 圖片瀏覽器 + 智慧優先全頁預載（零閃爍、零閃退） -->
                   <div v-if="isMobile" class="pdf-render-box">
-                    <vue-pdf-embed 
-                      v-if="shouldRenderPdf(project.id)"
-                      :source="getMediaUrl(project.after)" 
-                      :page="pdfPages[project.id + '-after'] || 1"
-                      @loaded="onPdfLoaded($event, project.id + '-after')"
-                      class="custom-pdf-canvas"
+                    <div
+                      v-if="shouldRenderPdf(project.id) && !getActiveWebpSrc(project.id, 'after', project.after)"
+                      class="pdf-loading-placeholder"
+                    >
+                      載入中，請稍後~
+                    </div>
+                    <img
+                      v-if="shouldRenderPdf(project.id) && getActiveWebpSrc(project.id, 'after', project.after)"
+                      :src="getActiveWebpSrc(project.id, 'after', project.after)"
+                      class="custom-pdf-webp"
+                      :alt="`${project.title} After 第 ${pdfPages[project.id + '-after'] || 1} 頁`"
                     />
-                    <div class="pdf-pagination-bar" v-if="shouldRenderPdf(project.id) && pdfTotalPages[project.id + '-after'] > 1">
+                    <div class="pdf-pagination-bar" v-if="shouldRenderPdf(project.id) && getSideTotalPages(project.id, 'after', project.after) > 1">
                       <button 
                         class="jump-btn"
                         title="倒退 5 頁"
                         :disabled="(pdfPages[project.id + '-after'] || 1) <= 1"
-                        @click.stop="jumpPrev5Pages(project.id + '-after')"
-                      >⏪</button>
+                        @click.stop="jumpPrev5Pages(project.id, 'after', project.after)"
+                      >◀◀</button>
                       <button 
                         :disabled="(pdfPages[project.id + '-after'] || 1) <= 1"
-                        @click.stop="prevPdfPage(project.id + '-after')"
+                        @click.stop="prevPdfPage(project.id, 'after', project.after)"
                       >◀</button>
                       <span class="page-indicator">
-                        {{ pdfPages[project.id + '-after'] || 1 }} / {{ pdfTotalPages[project.id + '-after'] }}
+                        {{ pdfPages[project.id + '-after'] || 1 }} / {{ getSideTotalPages(project.id, 'after', project.after) }}
                       </span>
                       <button 
-                        :disabled="(pdfPages[project.id + '-after'] || 1) >= pdfTotalPages[project.id + '-after']"
-                        @click.stop="nextPdfPage(project.id + '-after')"
+                        :disabled="(pdfPages[project.id + '-after'] || 1) >= getSideTotalPages(project.id, 'after', project.after)"
+                        @click.stop="nextPdfPage(project.id, 'after', project.after)"
                       >▶</button>
                       <button 
                         class="jump-btn"
                         title="前進 5 頁"
-                        :disabled="(pdfPages[project.id + '-after'] || 1) >= pdfTotalPages[project.id + '-after']"
-                        @click.stop="jumpNext5Pages(project.id + '-after')"
-                      >⏩</button>
+                        :disabled="(pdfPages[project.id + '-after'] || 1) >= getSideTotalPages(project.id, 'after', project.after)"
+                        @click.stop="jumpNext5Pages(project.id, 'after', project.after)"
+                      >▶▶</button>
                     </div>
                   </div>
 
@@ -204,6 +219,24 @@
 
           </div>
 
+          <!-- 手機端雙欄對照：底部圓形小點 + 拉長膠囊指示器 -->
+          <div v-if="isMobile && hasBefore(project)" class="carousel-dots-bar">
+            <button
+              type="button"
+              class="carousel-dot"
+              :class="{ active: (activeSlideIndex[project.id] || 0) === 0 }"
+              aria-label="切換至改造前"
+              @click.stop="scrollToComparisonSlide(project.id, 0)"
+            ></button>
+            <button
+              type="button"
+              class="carousel-dot"
+              :class="{ active: (activeSlideIndex[project.id] || 0) === 1 }"
+              aria-label="切換至修改後"
+              @click.stop="scrollToComparisonSlide(project.id, 1)"
+            ></button>
+          </div>
+
           <!-- 遮罩層：防誤觸保護 -->
           <template v-if="hasPdfInProject(project)">
             <div 
@@ -235,11 +268,10 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
-import VuePdfEmbed from 'vue-pdf-embed'
 import * as pdfjsLib from 'pdfjs-dist'
 import rawProjects from '../data/projects.json'
 
-// 配置 pdfjs worker（相容 Vite 本機與打包環境）
+// 配置 pdfjs worker（僅作為舊專案無預覽圖時的備援縮圖產生器）
 if (typeof window !== 'undefined') {
   pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version || '3.11.174'}/pdf.worker.min.js`
 }
@@ -253,6 +285,7 @@ interface ComparisonSide {
   url?: string
   file?: string
   previews?: string[]
+  pageCount?: number
 }
 
 interface ProjectItem {
@@ -298,39 +331,199 @@ const checkMobile = () => {
   }
 }
 
-// 頁碼管理（維持純粹數值，保證輕量零崩潰）
+// ==================== 手機端全頁高清 WebP 瀏覽器與三梯隊智慧預載 ====================
 const pdfPages = reactive<Record<string, number>>({})
 const pdfTotalPages = reactive<Record<string, number>>({})
+// 實際已解碼就緒並顯示在 <img> 的網址（避免慢網下切換時閃白屏）
+const activeWebpSrcMap = reactive<Record<string, string>>({})
+// 已載入進瀏覽器快取的 WebP 網址集合
+const cachedWebpUrls = new Set<string>()
+// 每個專案側的預載取消權杖（離開專案時自動停止背景下載）
+const preloadAbortTokens = new Map<string, { aborted: boolean }>()
 
-const onPdfLoaded = (pdfDoc: any, key: string) => {
-  pdfTotalPages[key] = pdfDoc.numPages || 1
-  if (!pdfPages[key]) pdfPages[key] = 1
+const getWebpPageUrl = (projectId: string, sideName: 'before' | 'after', pageNum: number): string => {
+  return `/previews/project-${projectId}-${sideName}-p${pageNum}.webp`
 }
 
-const prevPdfPage = (key: string) => {
+const getSideTotalPages = (projectId: string, sideName: 'before' | 'after', side?: ComparisonSide): number => {
+  const key = `${projectId}-${sideName}`
+  if (pdfTotalPages[key]) return pdfTotalPages[key]
+  if (side?.pageCount && side.pageCount > 0) {
+    pdfTotalPages[key] = side.pageCount
+    return side.pageCount
+  }
+  return side?.previews?.length || 1
+}
+
+const getActiveWebpSrc = (projectId: string, sideName: 'before' | 'after', side?: ComparisonSide): string => {
+  const key = `${projectId}-${sideName}`
+  if (activeWebpSrcMap[key]) return activeWebpSrcMap[key]
+  const currentPage = pdfPages[key] || 1
+  if (side?.pageCount && side.pageCount > 0) {
+    return getWebpPageUrl(projectId, sideName, currentPage)
+  }
+  return side?.previews?.[currentPage - 1] || ''
+}
+
+// 單張圖片預載並解碼進快取
+const preloadSingleWebp = (url: string): Promise<void> => {
+  if (!url || cachedWebpUrls.has(url)) return Promise.resolve()
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = async () => {
+      try {
+        if (typeof img.decode === 'function') {
+          await img.decode()
+        }
+      } catch {
+        // 忽略解碼警告
+      }
+      cachedWebpUrls.add(url)
+      resolve()
+    }
+    img.onerror = () => resolve()
+    img.src = url
+  })
+}
+
+// 依「常用優先順序」在背景預載整份文件的所有 WebP 頁面
+const scheduleSmartPreload = async (
+  projectId: string,
+  sideName: 'before' | 'after',
+  side: ComparisonSide | undefined,
+  anchorPage: number
+) => {
+  if (!side || !isPdf(side)) return
+  const total = getSideTotalPages(projectId, sideName, side)
+  if (total <= 1) return
+
+  const key = `${projectId}-${sideName}`
+  const prevToken = preloadAbortTokens.get(key)
+  if (prevToken) prevToken.aborted = true
+  const token = { aborted: false }
+  preloadAbortTokens.set(key, token)
+
+  const orderedPages: number[] = []
+  const visited = new Set<number>()
+  const pushPage = (p: number) => {
+    if (p >= 1 && p <= total && !visited.has(p)) {
+      visited.add(p)
+      orderedPages.push(p)
+    }
+  }
+
+  // 第一梯隊：當前頁 + 緊鄰前後頁 + 所有「跳 5 頁」節點（確保單頁翻與連按 ▶▶ 瞬間秒開）
+  pushPage(anchorPage)
+  pushPage(anchorPage + 1)
+  pushPage(anchorPage - 1)
+  pushPage(anchorPage + 2)
+  for (let step = 5; step < total; step += 5) {
+    pushPage(anchorPage + step)
+    pushPage(anchorPage - step)
+  }
+
+  // 第二梯隊：其餘全部頁面依序補齊
+  for (let p = 1; p <= total; p++) {
+    pushPage(p)
+  }
+
+  // 以 4 個並發通道分批靜默下載，不阻塞主執行緒與目前頁面顯示
+  const CONCURRENCY = 4
+  let cursor = 0
+  const worker = async () => {
+    while (!token.aborted && cursor < orderedPages.length) {
+      const pageNum = orderedPages[cursor++]
+      const url = getWebpPageUrl(projectId, sideName, pageNum)
+      await preloadSingleWebp(url)
+    }
+  }
+
+  await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()))
+}
+
+// 切換頁碼：已在快取則 0ms 瞬切；未在快取則等新圖解碼完成再更新畫面（零白屏閃爍）
+const switchToWebpPage = async (
+  projectId: string,
+  sideName: 'before' | 'after',
+  side: ComparisonSide | undefined,
+  targetPage: number
+) => {
+  const key = `${projectId}-${sideName}`
+  pdfPages[key] = targetPage
+  const targetUrl = getWebpPageUrl(projectId, sideName, targetPage)
+
+  if (cachedWebpUrls.has(targetUrl) || !activeWebpSrcMap[key]) {
+    activeWebpSrcMap[key] = targetUrl
+  } else {
+    await preloadSingleWebp(targetUrl)
+    // 確認使用者在這幾十毫秒內沒有又點到其他頁，才更新畫面
+    if (pdfPages[key] === targetPage) {
+      activeWebpSrcMap[key] = targetUrl
+    }
+  }
+
+  // 動態把新頁碼周邊與後續跳 5 頁節點插隊至最優先預載
+  scheduleSmartPreload(projectId, sideName, side, targetPage)
+}
+
+// 手機端 Before (0) / After (1) 膠囊分頁指示點連動與點擊切換
+const activeSlideIndex = reactive<Record<string, number>>({})
+const gridRefs = new Map<string, HTMLElement>()
+
+const setGridRef = (id: string, el: any) => {
+  if (el) gridRefs.set(id, el as HTMLElement)
+  else gridRefs.delete(id)
+}
+
+const onComparisonScroll = (id: string, e: Event) => {
+  const el = e.target as HTMLElement
+  if (!el || el.clientWidth === 0) return
+  activeSlideIndex[id] = Math.round(el.scrollLeft / el.clientWidth)
+}
+
+const scrollToComparisonSlide = (id: string, index: number) => {
+  activeSlideIndex[id] = index
+  const el = gridRefs.get(id)
+  if (el) {
+    el.scrollTo({
+      left: index * el.clientWidth,
+      behavior: 'smooth'
+    })
+  }
+}
+
+const prevPdfPage = (projectId: string, sideName: 'before' | 'after', side?: ComparisonSide) => {
+  const key = `${projectId}-${sideName}`
   const current = pdfPages[key] || 1
   if (current > 1) {
-    pdfPages[key] = current - 1
+    switchToWebpPage(projectId, sideName, side, current - 1)
   }
 }
 
-const nextPdfPage = (key: string) => {
+const nextPdfPage = (projectId: string, sideName: 'before' | 'after', side?: ComparisonSide) => {
+  const key = `${projectId}-${sideName}`
   const current = pdfPages[key] || 1
-  const total = pdfTotalPages[key] || 1
+  const total = getSideTotalPages(projectId, sideName, side)
   if (current < total) {
-    pdfPages[key] = current + 1
+    switchToWebpPage(projectId, sideName, side, current + 1)
   }
 }
 
-const jumpPrev5Pages = (key: string) => {
+const jumpPrev5Pages = (projectId: string, sideName: 'before' | 'after', side?: ComparisonSide) => {
+  const key = `${projectId}-${sideName}`
   const current = pdfPages[key] || 1
-  pdfPages[key] = Math.max(1, current - 5)
+  if (current > 1) {
+    switchToWebpPage(projectId, sideName, side, Math.max(1, current - 5))
+  }
 }
 
-const jumpNext5Pages = (key: string) => {
+const jumpNext5Pages = (projectId: string, sideName: 'before' | 'after', side?: ComparisonSide) => {
+  const key = `${projectId}-${sideName}`
   const current = pdfPages[key] || 1
-  const total = pdfTotalPages[key] || 1
-  pdfPages[key] = Math.min(total, current + 5)
+  const total = getSideTotalPages(projectId, sideName, side)
+  if (current < total) {
+    switchToWebpPage(projectId, sideName, side, Math.min(total, current + 5))
+  }
 }
 
 const getMediaUrl = (side?: ComparisonSide): string => {
@@ -392,44 +585,45 @@ const getPreviews = (side?: ComparisonSide): string[] => {
   return side.previews || []
 }
 
-// ==================== 自動從 PDF 擷取前 2 頁生成縮圖 ====================
-const autoGeneratePdfPreviews = async () => {
-  for (const project of projects) {
-    const sides: (ComparisonSide | undefined)[] = [project.before, project.after]
-    for (const side of sides) {
-      if (!side) continue
-      if ((!side.previews || side.previews.length === 0) && isPdf(side)) {
-        const pdfUrl = getMediaUrl(side)
-        if (!pdfUrl) continue
+// ==================== 按需從 PDF 擷取前 2 頁生成縮圖（僅作舊資料備援，已有 WebP 縮圖會直接跳過） ====================
+const generateSingleSidePreview = async (side?: ComparisonSide) => {
+  if (!side || (side.previews && side.previews.length > 0) || !isPdf(side)) return
+  const pdfUrl = getMediaUrl(side)
+  if (!pdfUrl) return
 
-        try {
-          const loadingTask = pdfjsLib.getDocument(pdfUrl)
-          const pdfDoc = await loadingTask.promise
-          const maxPages = Math.min(2, pdfDoc.numPages)
-          const generatedImages: string[] = []
+  let loadingTask: any = null
+  let pdfDoc: any = null
+  try {
+    loadingTask = pdfjsLib.getDocument(pdfUrl)
+    pdfDoc = await loadingTask.promise
+    const maxPages = Math.min(2, pdfDoc.numPages)
+    const generatedImages: string[] = []
+    const renderScale = isMobile.value ? 0.8 : 1.3
 
-          for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
-            const page = await pdfDoc.getPage(pageNum)
-            const viewport = page.getViewport({ scale: 1.5 })
-            const canvas = document.createElement('canvas')
-            const ctx = canvas.getContext('2d')
-            canvas.width = viewport.width
-            canvas.height = viewport.height
+    for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
+      const page = await pdfDoc.getPage(pageNum)
+      const viewport = page.getViewport({ scale: renderScale })
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')
+      canvas.width = viewport.width
+      canvas.height = viewport.height
 
-            if (ctx) {
-              await page.render({ canvasContext: ctx, viewport }).promise
-              generatedImages.push(canvas.toDataURL('image/jpeg', 0.85))
-            }
-          }
-
-          if (generatedImages.length > 0) {
-            side.previews = generatedImages
-          }
-        } catch (err) {
-          console.warn(`[AutoPreview] 產生縮圖失敗 (${pdfUrl}):`, err)
-        }
+      if (ctx) {
+        await page.render({ canvasContext: ctx, viewport }).promise
+        generatedImages.push(canvas.toDataURL('image/jpeg', 0.78))
       }
+      canvas.width = 0
+      canvas.height = 0
     }
+
+    if (generatedImages.length > 0) {
+      side.previews = generatedImages
+    }
+  } catch (err) {
+    console.warn(`[AutoPreview] 產生縮圖失敗 (${pdfUrl}):`, err)
+  } finally {
+    if (pdfDoc) await pdfDoc.destroy().catch(() => {})
+    if (loadingTask) await loadingTask.destroy().catch(() => {})
   }
 }
 
@@ -438,12 +632,35 @@ const MAX_SAVED_PROJECTS = 5
 const rememberedProjects = ref<string[]>([])
 const visiblePrefetchProjects = ref<Set<string>>(new Set())
 
-// 手機端必須「訪客點擊過按鈕」才掛載 PDF；電腦端維持視窗快取
+// 手機端必須「訪客點擊過按鈕」才啟動全頁 WebP 預載；電腦端維持視窗快取
 const shouldRenderPdf = (id: string) => {
   if (isMobile.value) {
     return Boolean(projectStates[id]?.hasInteracted)
   }
   return rememberedProjects.value.includes(id) || visiblePrefetchProjects.value.has(id)
+}
+
+const initMobileProjectWebp = (id: string) => {
+  const proj = projects.find((p) => p.id === id)
+  if (!proj) return
+
+  if (hasBefore(proj) && isPdf(proj.before)) {
+    const startPage = pdfPages[`${id}-before`] || 1
+    pdfPages[`${id}-before`] = startPage
+    switchToWebpPage(id, 'before', proj.before, startPage)
+  }
+  if (isPdf(proj.after)) {
+    const startPage = pdfPages[`${id}-after`] || 1
+    pdfPages[`${id}-after`] = startPage
+    switchToWebpPage(id, 'after', proj.after, startPage)
+  }
+}
+
+const stopProjectPreload = (id: string) => {
+  const beforeToken = preloadAbortTokens.get(`${id}-before`)
+  if (beforeToken) beforeToken.aborted = true
+  const afterToken = preloadAbortTokens.get(`${id}-after`)
+  if (afterToken) afterToken.aborted = true
 }
 
 const handleClickInitial = (id: string) => {
@@ -454,6 +671,7 @@ const handleClickInitial = (id: string) => {
       if (projId !== id) {
         projectStates[projId].isActive = false
         projectStates[projId].hasInteracted = false
+        stopProjectPreload(projId)
       }
     })
     rememberedProjects.value = [id]
@@ -461,6 +679,10 @@ const handleClickInitial = (id: string) => {
 
   projectStates[id].isActive = true
   projectStates[id].hasInteracted = true
+
+  if (isMobile.value) {
+    initMobileProjectWebp(id)
+  }
 
   visiblePrefetchProjects.value.delete(id)
   const index = rememberedProjects.value.indexOf(id)
@@ -506,7 +728,6 @@ const setCardRef = (id: string, el: any) => {
 onMounted(() => {
   checkMobile()
   window.addEventListener('resize', checkMobile)
-  autoGeneratePdfPreviews()
 
   observer = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
@@ -520,6 +741,21 @@ onMounted(() => {
       if (!targetId) return
 
       if (entry.isIntersecting) {
+        // 卡片滑入視窗時，檢查縮圖；在手機端順便搶先預載第 1 頁 WebP，點開按鈕即可 0 秒瞬開
+        const targetProj = projects.find((p) => p.id === targetId)
+        if (targetProj) {
+          generateSingleSidePreview(targetProj.before)
+          generateSingleSidePreview(targetProj.after)
+          if (isMobile.value) {
+            if (hasBefore(targetProj) && isPdf(targetProj.before)) {
+              preloadSingleWebp(getWebpPageUrl(targetId, 'before', pdfPages[`${targetId}-before`] || 1))
+            }
+            if (isPdf(targetProj.after)) {
+              preloadSingleWebp(getWebpPageUrl(targetId, 'after', pdfPages[`${targetId}-after`] || 1))
+            }
+          }
+        }
+
         if (debounceTimers.has(targetId)) {
           clearTimeout(debounceTimers.get(targetId))
         }
@@ -540,6 +776,7 @@ onMounted(() => {
         }
 
         if (isMobile.value && projectStates[targetId]) {
+          stopProjectPreload(targetId)
           projectStates[targetId].hasInteracted = false
           projectStates[targetId].isActive = false
           const idx = rememberedProjects.value.indexOf(targetId)
@@ -549,7 +786,7 @@ onMounted(() => {
         }
       }
     })
-  }, { rootMargin: '0px' })
+  }, { rootMargin: '400px 0px' })
 
   cardElements.forEach((el) => observer?.observe(el))
 })
@@ -559,6 +796,8 @@ onUnmounted(() => {
   observer?.disconnect()
   debounceTimers.forEach((timer) => clearTimeout(timer))
   debounceTimers.clear()
+  preloadAbortTokens.forEach((token) => { token.aborted = true })
+  preloadAbortTokens.clear()
 })
 </script>
 
@@ -745,18 +984,12 @@ onUnmounted(() => {
   position: relative;
 }
 
-.custom-pdf-canvas {
-  width: 100% !important;
-  max-width: 100% !important;
+.custom-pdf-webp {
+  width: 100%;
+  height: auto;
+  display: block;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
   border-radius: 6px;
-  overflow: hidden;
-}
-
-.custom-pdf-canvas :deep(canvas) {
-  width: 100% !important;
-  height: auto !important;
-  display: block;
 }
 
 /* 翻頁控制器條 */
@@ -801,7 +1034,8 @@ onUnmounted(() => {
 }
 
 .pdf-pagination-bar button.jump-btn {
-  font-size: 0.82rem;
+  font-size: 0.72rem;
+  letter-spacing: -2px;
   background: #f1f5f9;
 }
 
@@ -1044,5 +1278,44 @@ onUnmounted(() => {
     flex-direction: column !important;
     gap: 10px !important;
   }
+}
+
+/* PDF 載入中提示 */
+.pdf-loading-placeholder {
+  width: 100%;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+/* 手機端雙欄膠囊分頁指示點 */
+.carousel-dots-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.carousel-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  border: none;
+  padding: 0;
+  background-color: #b8c7c4;
+  cursor: pointer;
+  transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.carousel-dot.active {
+  width: 24px;
+  background-color: #52736d;
 }
 </style>
