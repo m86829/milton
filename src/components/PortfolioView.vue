@@ -268,13 +268,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
-import * as pdfjsLib from 'pdfjs-dist'
 import rawProjects from '../data/projects.json'
-
-// 配置 pdfjs worker（僅作為舊專案無預覽圖時的備援縮圖產生器）
-if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version || '3.11.174'}/pdf.worker.min.js`
-}
 
 interface ComparisonSide {
   title?: string
@@ -585,47 +579,6 @@ const getPreviews = (side?: ComparisonSide): string[] => {
   return side.previews || []
 }
 
-// ==================== 按需從 PDF 擷取前 2 頁生成縮圖（僅作舊資料備援，已有 WebP 縮圖會直接跳過） ====================
-const generateSingleSidePreview = async (side?: ComparisonSide) => {
-  if (!side || (side.previews && side.previews.length > 0) || !isPdf(side)) return
-  const pdfUrl = getMediaUrl(side)
-  if (!pdfUrl) return
-
-  let loadingTask: any = null
-  let pdfDoc: any = null
-  try {
-    loadingTask = pdfjsLib.getDocument(pdfUrl)
-    pdfDoc = await loadingTask.promise
-    const maxPages = Math.min(2, pdfDoc.numPages)
-    const generatedImages: string[] = []
-    const renderScale = isMobile.value ? 0.8 : 1.3
-
-    for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
-      const page = await pdfDoc.getPage(pageNum)
-      const viewport = page.getViewport({ scale: renderScale })
-      const canvas = document.createElement('canvas')
-      const ctx = canvas.getContext('2d')
-      canvas.width = viewport.width
-      canvas.height = viewport.height
-
-      if (ctx) {
-        await page.render({ canvasContext: ctx, viewport }).promise
-        generatedImages.push(canvas.toDataURL('image/jpeg', 0.78))
-      }
-      canvas.width = 0
-      canvas.height = 0
-    }
-
-    if (generatedImages.length > 0) {
-      side.previews = generatedImages
-    }
-  } catch (err) {
-    console.warn(`[AutoPreview] 產生縮圖失敗 (${pdfUrl}):`, err)
-  } finally {
-    if (pdfDoc) await pdfDoc.destroy().catch(() => {})
-    if (loadingTask) await loadingTask.destroy().catch(() => {})
-  }
-}
 
 // LRU 記憶池管理
 const MAX_SAVED_PROJECTS = 5 
@@ -741,18 +694,14 @@ onMounted(() => {
       if (!targetId) return
 
       if (entry.isIntersecting) {
-        // 卡片滑入視窗時，檢查縮圖；在手機端順便搶先預載第 1 頁 WebP，點開按鈕即可 0 秒瞬開
+        // 卡片滑入視窗時，在手機端搶先預載第 1 頁 WebP，點開按鈕即可 0 秒瞬開
         const targetProj = projects.find((p) => p.id === targetId)
-        if (targetProj) {
-          generateSingleSidePreview(targetProj.before)
-          generateSingleSidePreview(targetProj.after)
-          if (isMobile.value) {
-            if (hasBefore(targetProj) && isPdf(targetProj.before)) {
-              preloadSingleWebp(getWebpPageUrl(targetId, 'before', pdfPages[`${targetId}-before`] || 1))
-            }
-            if (isPdf(targetProj.after)) {
-              preloadSingleWebp(getWebpPageUrl(targetId, 'after', pdfPages[`${targetId}-after`] || 1))
-            }
+        if (targetProj && isMobile.value) {
+          if (hasBefore(targetProj) && isPdf(targetProj.before)) {
+            preloadSingleWebp(getWebpPageUrl(targetId, 'before', pdfPages[`${targetId}-before`] || 1))
+          }
+          if (isPdf(targetProj.after)) {
+            preloadSingleWebp(getWebpPageUrl(targetId, 'after', pdfPages[`${targetId}-after`] || 1))
           }
         }
 
