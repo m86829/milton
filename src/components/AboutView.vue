@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import rawTimeline from '../data/timeline.json'
 
 interface TimelineItem {
@@ -18,6 +18,202 @@ interface TimelineItem {
 
 const timelineItems = ref<TimelineItem[]>(rawTimeline as TimelineItem[])
 const activeHoverId = ref<string | null>(null)
+
+// ==================== 手機版專屬：動態偵測實際邊界 + 區域雙指縮放 + 單指平移 ====================
+const viewportRef = ref<HTMLElement | null>(null)
+const containerRef = ref<HTMLElement | null>(null)
+const isMobile = ref(false)
+const baseScale = ref(0.42)     // 全覽基準縮放比例
+const currentScale = ref(0.42)  // 當前手勢縮放比例
+const panX = ref(0)             // 放大後的水平位移
+const panY = ref(0)             // 放大後的垂直位移
+
+// 動態偵測到的真實內容邊界與置中偏移
+const dynamicCanvasWidth = ref(860)
+const dynamicLeftShift = ref(40)
+const SIDE_PADDING = 36         // 左右兩側各自保留的額外留白 (px)
+
+// 手勢狀態紀錄
+let gestureMode: 'none' | 'pan' | 'pinch' = 'none'
+let startTouchX = 0
+let startTouchY = 0
+let startPanX = 0
+let startPanY = 0
+let startPinchDist = 0
+let startPinchScale = 1
+let startPinchMidX = 0
+let startPinchMidY = 0
+
+function measureAndFitMobileLayout() {
+  const mobile = window.innerWidth <= 820
+  isMobile.value = mobile
+  if (!mobile || !containerRef.value || !viewportRef.value) return
+
+  // 1. 暫時歸零 transform 並將寬度撐開至 1200px，避免右側卡片在量測時被手機窄螢幕擠壓變窄
+  const containerEl = containerRef.value
+  const prevTransform = containerEl.style.transform
+  const prevWidth = containerEl.style.width
+
+  containerEl.style.transform = 'none'
+  containerEl.style.width = '1200px'
+
+  const containerRect = containerEl.getBoundingClientRect()
+  let minLeft = SPINE_X - 40
+  let maxRight = SPINE_X + 40
+
+  const nodes = containerEl.querySelectorAll('.metro-card, .metro-date-badge')
+  nodes.forEach((node) => {
+    const r = node.getBoundingClientRect()
+    const relLeft = r.left - containerRect.left
+    const relRight = r.right - containerRect.left
+    if (relLeft < minLeft) minLeft = relLeft
+    if (relRight > maxRight) maxRight = relRight
+  })
+
+  // 還原暫時樣式
+  containerEl.style.width = prevWidth
+  containerEl.style.transform = prevTransform
+
+  // 2. 根據真實左右極限 + 左右額外留白，反推出精準畫布總寬與平移補償
+  const contentRealWidth = maxRight - minLeft
+  const totalWidth = Math.ceil(contentRealWidth + SIDE_PADDING * 2)
+  const shiftX = SIDE_PADDING - minLeft
+
+  dynamicCanvasWidth.value = totalWidth
+  dynamicLeftShift.value = shiftX
+
+  // 3. 依視口可用寬度計算預設全覽比例
+  const vpWidth = viewportRef.value.clientWidth || (window.innerWidth - 34)
+  const fitScale = Math.min(0.95, Math.max(0.28, vpWidth / totalWidth))
+
+  baseScale.value = fitScale
+  currentScale.value = fitScale
+  panX.value = 0
+  panY.value = 0
+}
+
+function clampPan(nextX: number, nextY: number, scale: number) {
+  const vp = viewportRef.value
+  if (!vp) return { x: nextX, y: nextY }
+
+  const vpW = vp.clientWidth
+  const vpH = vp.clientHeight
+  const contentW = dynamicCanvasWidth.value * scale
+  const contentH = canvasHeight.value * scale
+
+  // 水平邊界限制：未超出視口時置中對齊，放大超出後可左右平移至邊緣
+  let clampedX = 0
+  if (contentW <= vpW) {
+    clampedX = (vpW - contentW) / 2
+  } else {
+    const minX = vpW - contentW
+    clampedX = Math.min(0, Math.max(minX, nextX))
+  }
+
+  // 垂直邊界限制
+  let clampedY = 0
+  if (contentH <= vpH) {
+    clampedY = 0
+  } else {
+    const minY = vpH - contentH
+    clampedY = Math.min(0, Math.max(minY, nextY))
+  }
+
+  return { x: clampedX, y: clampedY }
+}
+
+function getTouchDistance(t1: Touch, t2: Touch) {
+  return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY)
+}
+
+function onTouchStart(e: TouchEvent) {
+  if (!isMobile.value || !viewportRef.value) return
+
+  if (e.touches.length === 2) {
+    gestureMode = 'pinch'
+    const t1 = e.touches[0]
+    const t2 = e.touches[1]
+    startPinchDist = getTouchDistance(t1, t2)
+    startPinchScale = currentScale.value
+
+    const rect = viewportRef.value.getBoundingClientRect()
+    startPinchMidX = (t1.clientX + t2.clientX) / 2 - rect.left
+    startPinchMidY = (t1.clientY + t2.clientY) / 2 - rect.top
+    startPanX = panX.value
+    startPanY = panY.value
+  } else if (e.touches.length === 1 && currentScale.value > baseScale.value + 0.02) {
+    // 只有在放大狀態下才接管單指平移，預設全覽狀態保留頁面正常上下捲動
+    gestureMode = 'pan'
+    startTouchX = e.touches[0].clientX
+    startTouchY = e.touches[0].clientY
+    startPanX = panX.value
+    startPanY = panY.value
+  } else {
+    gestureMode = 'none'
+  }
+}
+
+function onTouchMove(e: TouchEvent) {
+  if (!isMobile.value || !viewportRef.value) return
+
+  if (gestureMode === 'pinch' && e.touches.length === 2) {
+    e.preventDefault() // 阻止整頁網頁縮放，僅縮放地鐵圖
+    const t1 = e.touches[0]
+    const t2 = e.touches[1]
+    const dist = getTouchDistance(t1, t2)
+    if (startPinchDist <= 0) return
+
+    const maxScale = Math.max(1.8, baseScale.value * 4)
+    const nextScale = Math.min(maxScale, Math.max(baseScale.value, startPinchScale * (dist / startPinchDist)))
+    const ratio = nextScale / startPinchScale
+
+    // 以兩指中心點為焦點進行縮放定位
+    const rawX = startPinchMidX - (startPinchMidX - startPanX) * ratio
+    const rawY = startPinchMidY - (startPinchMidY - startPanY) * ratio
+    const clamped = clampPan(rawX, rawY, nextScale)
+
+    currentScale.value = nextScale
+    panX.value = clamped.x
+    panY.value = clamped.y
+  } else if (gestureMode === 'pan' && e.touches.length === 1) {
+    e.preventDefault() // 放大閱讀細節時，單指專心移動畫布不誤觸整頁捲動
+    const dx = e.touches[0].clientX - startTouchX
+    const dy = e.touches[0].clientY - startTouchY
+    const clamped = clampPan(startPanX + dx, startPanY + dy, currentScale.value)
+    panX.value = clamped.x
+    panY.value = clamped.y
+  }
+}
+
+function onTouchEnd(e: TouchEvent) {
+  if (!isMobile.value) return
+  if (e.touches.length === 0) {
+    gestureMode = 'none'
+    // 若縮小回接近基準比例，自動貼齊歸位
+    if (currentScale.value <= baseScale.value + 0.03) {
+      currentScale.value = baseScale.value
+      panX.value = 0
+      panY.value = 0
+    }
+  } else if (e.touches.length === 1 && currentScale.value > baseScale.value + 0.02) {
+    // 雙指放開一指時平滑銜接為單指平移
+    gestureMode = 'pan'
+    startTouchX = e.touches[0].clientX
+    startTouchY = e.touches[0].clientY
+    startPanX = panX.value
+    startPanY = panY.value
+  }
+}
+
+onMounted(async () => {
+  await nextTick()
+  measureAndFitMobileLayout()
+  window.addEventListener('resize', measureAndFitMobileLayout)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', measureAndFitMobileLayout)
+})
 
 // 顏色解析：直接讀取自訂色碼，未設定時使用預設深灰色
 function resolveItemColor(item: TimelineItem): string {
@@ -177,6 +373,31 @@ const canvasHeight = computed(() => {
   const maxTickY = Math.max(...tickNodes.value.map(t => t.y))
   return Math.max(maxItemY, maxTickY) + 160
 })
+
+// 手機版畫布動態變換：自動對稱左右留白 + 支援局部雙指縮放與平移
+const containerDynamicStyle = computed(() => {
+  if (isMobile.value) {
+    return {
+      width: `${dynamicCanvasWidth.value}px`,
+      height: `${canvasHeight.value}px`,
+      transform: `translate3d(${panX.value}px, ${panY.value}px, 0) scale(${currentScale.value}) translateX(${dynamicLeftShift.value}px)`,
+      transformOrigin: 'top left'
+    }
+  }
+  return {
+    height: `${canvasHeight.value}px`
+  }
+})
+
+// 固定外層視口高度為全覽高度（雙指放大時框框大小不亂跳，直接在框內放大漫遊）
+const viewportDynamicStyle = computed(() => {
+  if (isMobile.value) {
+    return {
+      height: `${Math.ceil(canvasHeight.value * baseScale.value) + 24}px`
+    }
+  }
+  return {}
+})
 </script>
 
 <template>
@@ -210,114 +431,121 @@ const canvasHeight = computed(() => {
         <span class="timeline-section-sub">CAREER & MILESTONES</span>
       </div>
 
-      <div class="metro-timeline-container" :style="{ height: `${canvasHeight}px` }">
-        
-        <!-- ==================== 最底層：SVG 向量幾何繪圖層 (z-index: 1) ==================== -->
-        <svg class="metro-svg-canvas" :style="{ height: `${canvasHeight}px` }">
-          <!-- 1. 中央主幹綠線 -->
-          <line 
-            :x1="SPINE_X" 
-            y1="25" 
-            :x2="SPINE_X" 
-            :y2="canvasHeight - 40" 
-            class="svg-main-spine" 
-          />
+      <!-- 外層視口：侷限於此區域內支援兩指縮放與放大後單指拖曳 -->
+      <div
+        ref="viewportRef"
+        class="metro-viewport"
+        :style="viewportDynamicStyle"
+        @touchstart="onTouchStart"
+        @touchmove="onTouchMove"
+        @touchend="onTouchEnd"
+        @touchcancel="onTouchEnd"
+      >
+        <div ref="containerRef" class="metro-timeline-container" :style="containerDynamicStyle">
+          
+          <!-- ==================== 最底層：SVG 向量幾何繪圖層 (z-index: 1) ==================== -->
+          <svg class="metro-svg-canvas" :style="{ height: `${canvasHeight}px` }">
+            <!-- 1. 中央主幹綠線 -->
+            <line 
+              :x1="SPINE_X" 
+              y1="25" 
+              :x2="SPINE_X" 
+              :y2="canvasHeight - 40" 
+              class="svg-main-spine" 
+            />
 
-          <!-- 2. 所有經歷的軌道路徑線條 -->
-          <!-- 區間卡片中央水平掛接引線 -->
-          <path
-            v-for="item in processedItems.filter(i => i.centerConnectorPath)"
-            :key="'center-' + item.id"
-            :d="item.centerConnectorPath"
-            :stroke="item.color"
-            class="svg-timeline-path"
-            fill="none"
-          />
+            <!-- 2. 所有經歷的軌道路徑線條 -->
+            <!-- 區間卡片中央水平掛接引線 -->
+            <path
+              v-for="item in processedItems.filter(i => i.centerConnectorPath)"
+              :key="'center-' + item.id"
+              :d="item.centerConnectorPath"
+              :stroke="item.color"
+              class="svg-timeline-path"
+              fill="none"
+            />
 
-          <!-- 主軌道路徑線 -->
-          <path 
-            v-for="item in processedItems" 
-            :key="'path-' + item.id"
-            :d="item.pathD"
-            :stroke="item.color"
-            class="svg-timeline-path"
-            fill="none"
-          />
+            <!-- 主軌道路徑線 -->
+            <path 
+              v-for="item in processedItems" 
+              :key="'path-' + item.id"
+              :d="item.pathD"
+              :stroke="item.color"
+              class="svg-timeline-path"
+              fill="none"
+            />
 
-          <!-- 3. ㄇ字型結束向左小箭頭 -->
-          <path
-            v-for="item in processedItems.filter(i => i.endArrowPath)"
-            :key="'arrow-' + item.id"
-            :d="item.endArrowPath"
-            :fill="item.color"
-          />
+            <!-- 3. ㄇ字型結束向左小箭頭 -->
+            <path
+              v-for="item in processedItems.filter(i => i.endArrowPath)"
+              :key="'arrow-' + item.id"
+              :d="item.endArrowPath"
+              :fill="item.color"
+            />
 
-          <!-- 4. 進行中項目頂端的端點小圓點 -->
-          <circle 
-            v-for="item in processedItems.filter(i => i.isOngoing)" 
-            :key="'dot-' + item.id"
-            :cx="item.trackX" 
-            :cy="item.endY" 
-            r="3.5" 
-            :fill="item.color" 
-          />
-        </svg>
+            <!-- 4. 進行中項目頂端的端點小圓點 -->
+            <circle 
+              v-for="item in processedItems.filter(i => i.isOngoing)" 
+              :key="'dot-' + item.id"
+              :cx="item.trackX" 
+              :cy="item.endY" 
+              r="3.5" 
+              :fill="item.color" 
+            />
+          </svg>
 
-        <!-- ==================== 中層：中央年月刻度框 (z-index: 5) ==================== -->
-        <div 
-          v-for="tick in tickNodes" 
-          :key="tick.ymText"
-          class="metro-spine-anchor"
-          :style="{ top: `${tick.y}px`, left: `${SPINE_X}px` }"
-        >
-          <div class="metro-date-badge">{{ tick.ymText }}</div>
-        </div>
-
-        <!-- ==================== 上層：卡片本體 (z-index: 10，懸浮提升至 999) ==================== -->
-        <div 
-          v-for="item in processedItems" 
-          :key="item.id"
-          class="metro-card-wrapper"
-          :class="[
-            item.type === 'point' ? 'align-left' : 'align-right',
-            { 'is-hovered-wrapper': activeHoverId === item.id }
-          ]"
-          :style="{ 
-            top: `${item.cardY}px`,
-            left: item.type === 'point' ? `${SPINE_X - 52}px` : `${item.trackX + 20}px`
-          }"
-          @mouseenter="activeHoverId = item.id"
-          @mouseleave="activeHoverId = null"
-        >
+          <!-- ==================== 中層：中央年月刻度框 (z-index: 5) ==================== -->
           <div 
-            class="metro-card"
-            :style="{ borderColor: item.color }"
-            :class="{ 
-              'is-active': activeHoverId === item.id,
-              'is-ongoing-card': item.isOngoing 
-            }"
+            v-for="tick in tickNodes" 
+            :key="tick.ymText"
+            class="metro-spine-anchor"
+            :style="{ top: `${tick.y}px`, left: `${SPINE_X}px` }"
           >
-            <!-- 🌟 手機端專屬年份標籤：卡片內嵌展示，替代重疊失效的 SVG 刻度 -->
-            <div class="mobile-date-badge" :style="{ color: item.color, borderColor: item.color }">
-              {{ item.type === 'point' ? item.ymStartDate : `${item.ymStartDate} ~ ${item.ymEndDate}` }}
-            </div>
+            <div class="metro-date-badge">{{ tick.ymText }}</div>
+          </div>
 
-            <div class="metro-card-title">{{ item.title }}</div>
-            <div v-if="item.subtitle" class="metro-card-subtitle">{{ item.subtitle }}</div>
+          <!-- ==================== 上層：卡片本體 (z-index: 10，懸浮提升至 999) ==================== -->
+          <div 
+            v-for="item in processedItems" 
+            :key="item.id"
+            class="metro-card-wrapper"
+            :class="[
+              item.type === 'point' ? 'align-left' : 'align-right',
+              { 'is-hovered-wrapper': activeHoverId === item.id }
+            ]"
+            :style="{ 
+              top: `${item.cardY}px`,
+              left: item.type === 'point' ? `${SPINE_X - 52}px` : `${item.trackX + 20}px`
+            }"
+            @mouseenter="activeHoverId = item.id"
+            @mouseleave="activeHoverId = null"
+            @click="activeHoverId = activeHoverId === item.id ? null : item.id"
+          >
+            <div 
+              class="metro-card"
+              :style="{ borderColor: item.color }"
+              :class="{ 
+                'is-active': activeHoverId === item.id,
+                'is-ongoing-card': item.isOngoing 
+              }"
+            >
+              <div class="metro-card-title">{{ item.title }}</div>
+              <div v-if="item.subtitle" class="metro-card-subtitle">{{ item.subtitle }}</div>
 
-            <!-- 最頂層：懸浮說明詳細彈窗 (z-index: 9999) -->
-            <div v-if="activeHoverId === item.id" class="metro-card-popover">
-              <div class="popover-tag" :style="{ background: item.color }">
-                {{ item.type === 'point' ? item.ymStartDate : `${item.ymStartDate} ~ ${item.ymEndDate}` }}
+              <!-- 最頂層：懸浮說明詳細彈窗 (z-index: 9999) -->
+              <div v-if="activeHoverId === item.id" class="metro-card-popover">
+                <div class="popover-tag" :style="{ background: item.color }">
+                  {{ item.type === 'point' ? item.ymStartDate : `${item.ymStartDate} ~ ${item.ymEndDate}` }}
+                </div>
+                <ul v-if="item.points && item.points.length">
+                  <li v-for="(p, pIdx) in item.points" :key="pIdx">{{ p }}</li>
+                </ul>
+                <div v-else class="popover-empty-desc">{{ item.subtitle || item.title }}</div>
               </div>
-              <ul v-if="item.points && item.points.length">
-                <li v-for="(p, pIdx) in item.points" :key="pIdx">{{ p }}</li>
-              </ul>
-              <div v-else class="popover-empty-desc">{{ item.subtitle || item.title }}</div>
             </div>
           </div>
-        </div>
 
+        </div>
       </div>
     </section>
   </div>
@@ -402,6 +630,10 @@ const canvasHeight = computed(() => {
   color: #94a3b8;
 }
 
+.metro-viewport {
+  width: 100%;
+}
+
 .metro-timeline-container {
   position: relative;
   max-width: 1040px;
@@ -414,6 +646,7 @@ const canvasHeight = computed(() => {
   top: 0;
   left: 0;
   width: 100%;
+  overflow: visible;
   z-index: 1;
   pointer-events: none;
 }
@@ -566,16 +799,10 @@ const canvasHeight = computed(() => {
   line-height: 1.5;
 }
 
-/* 🌟 電腦版預設隱藏手機版專屬年份標籤 */
-.mobile-date-badge {
-  display: none;
-}
-
-/* ==================== 行動端 RWD 完全修復 ==================== */
+/* ==================== 行動端預設全覽 + 區域內兩指縮放與左右留白 ==================== */
 @media (max-width: 820px) {
   .about-page-wrapper {
     padding: 2.5rem 1rem 120px !important;
-    overflow-x: hidden !important;
   }
 
   .about-hero-section {
@@ -583,91 +810,32 @@ const canvasHeight = computed(() => {
     gap: 2rem;
   }
 
-  /* 🌟 使用流式字體 clamp()：隨螢幕寬度無段微調，確保第二行不爆出孤字 */
   .hero-slogan {
     font-size: clamp(1.65rem, 6.2vw, 1.95rem);
     line-height: 1.35;
     letter-spacing: -0.01em;
   }
 
-  /* 時間軸容器：左側拉出垂直綠色主幹軸線 */
+  .timeline-section-header {
+    margin-bottom: 1.25rem;
+  }
+
+  .metro-viewport {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    padding: 0.75rem 0;
+    box-sizing: border-box;
+    touch-action: pan-y;
+  }
+
   .metro-timeline-container {
-    height: auto !important;
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 1.25rem !important;
-    padding-left: 20px !important;
-    border-left: 3px solid #3f6212; /* 時間軸主線 */
-    margin-left: 12px !important;
-    box-sizing: border-box !important;
-  }
-
-  /* 隱藏彈窗內重複出現的日期標籤 */
-  .metro-card-popover .popover-tag {
-    display: none !important;
-  }
-
-  /* 隱藏桌機 SVG 畫布與桌機浮動刻度 */
-  .metro-svg-canvas,
-  .metro-spine-anchor {
-    display: none !important;
-  }
-
-  /* 卡片外層解除絕對定位與 left 偏移，消除向右穿刺 */
-  .metro-card-wrapper {
-    position: relative !important;
-    top: auto !important;
-    left: auto !important;
-    transform: none !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    box-sizing: border-box !important;
-    margin: 0 !important;
-  }
-
-  /* 卡片本體充滿螢幕寬度 */
-  .metro-card {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    box-sizing: border-box !important;
-    padding: 1rem 1.25rem !important;
-    border-radius: 12px !important;
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06) !important;
-  }
-
-  /* 🌟 手機版專用年份標籤顯示 */
-  .mobile-date-badge {
-    display: inline-block !important;
-    font-size: 0.76rem !important;
-    font-weight: 800 !important;
-    letter-spacing: 0.04em !important;
-    border: 1.5px solid currentColor !important;
-    border-radius: 6px !important;
-    padding: 2px 8px !important;
-    margin-bottom: 0.5rem !important;
-    background: #f8fafc !important;
-  }
-
-  .metro-card-title {
-    font-size: 1.05rem !important;
-    word-break: break-word !important;
-  }
-
-  .metro-card-subtitle {
-    font-size: 0.85rem !important;
-    margin-top: 5px !important;
-  }
-
-  /* 手機端懸浮彈窗直接平鋪在卡片內部下方 */
-  .metro-card-popover {
-    position: static !important;
-    width: 100% !important;
-    box-shadow: none !important;
-    border: none !important;
-    padding: 0.75rem 0 0 !important;
-    margin-top: 0.5rem !important;
-    border-top: 1px dashed #e2e8f0 !important;
+    max-width: none;
+    margin: 0;
+    will-change: transform;
   }
 }
 </style>
