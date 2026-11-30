@@ -42,6 +42,7 @@ const isNavVisible = ref(true)
 const isNavScrolled = ref(false)
 const lastPaneScrollTop = ref<number[]>([0, 0, 0, 0, 0])
 let isClickScrolling = false
+let clickScrollTimer: ReturnType<typeof setTimeout> | null = null
 
 // 控制手機版在文章詳情頁時是否凍結橫向滑動
 const isScrollLocked = ref(false)
@@ -90,16 +91,20 @@ function changeTabByIndex(index: number) {
   activeTabIndex.value = index
   isNavVisible.value = true
 
-  if (isMobile.value && scrollerRef.value) {
+if (isMobile.value && scrollerRef.value) {
     isClickScrolling = true
+    if (clickScrollTimer) clearTimeout(clickScrollTimer)
+    scrollerRef.value.classList.add('is-programmatic-scrolling')
+
     const pageWidth = scrollerRef.value.clientWidth
     scrollerRef.value.scrollTo({
       left: index * pageWidth,
       behavior: 'smooth'
     })
-    setTimeout(() => {
+    clickScrollTimer = setTimeout(() => {
       isClickScrolling = false
-    }, 400)
+      scrollerRef.value?.classList.remove('is-programmatic-scrolling')
+    }, 450)
 
     // 若點擊的是「目前已經在看的分頁」或頂部導覽列，貼心平滑捲回該分頁最上方
     const targetPane = getActivePaneEl(index)
@@ -564,7 +569,14 @@ async function handleSendMessage() {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  background-color: #ffffff;
+  background: linear-gradient(
+    to bottom,
+    #ffffff 0px,
+    #ffffff 83px,
+    #2c4257 83px,
+    #2c4257 203px,
+    #ffffff 203px
+  );
 }
 
 /* 🌟 桌機版單頁容器：乾淨獨立，沒有水平並排 */
@@ -592,9 +604,13 @@ async function handleSendMessage() {
   box-sizing: border-box;
 }
 
+.main-scroller-container.snap-locked,
+.main-scroller-container.is-programmatic-scrolling {
+  scroll-snap-type: none !important;
+}
+
 .main-scroller-container.snap-locked {
   overflow-x: hidden !important;
-  scroll-snap-type: none !important;
   touch-action: pan-y !important;
 }
 
@@ -612,7 +628,6 @@ async function handleSendMessage() {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   scroll-snap-align: start;
-  scroll-snap-stop: always;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
@@ -705,6 +720,14 @@ async function handleSendMessage() {
   .swipe-page-pane .page-banner {
     margin-top: 83px;
     height: 120px;
+    background-color: #2c4257;
+  }
+
+  /* 確保各分頁 Banner 下方的內容區與頁尾都有純白實體底色，往下滑動時不會透出外層 Banner 托底色 */
+  .swipe-page-pane > :not(.page-banner) {
+    background-color: #ffffff;
+    position: relative;
+    z-index: 1;
   }
 
   .swipe-page-pane .banner-title {

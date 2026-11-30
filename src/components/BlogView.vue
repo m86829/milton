@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import postsIndexData from '../data/posts-index.json'
 
 // 通知外層父容器 (App.vue) 是否需要鎖定/解鎖水平切換
@@ -146,32 +146,64 @@ const renderedContent = computed(() => {
   return currentDetail.value?.htmlContent || ''
 })
 
-// 記憶離開文章列表前的捲動位置（分別記錄桌機 window 與手機版 .blog-page-wrapper）
+// 記憶桌機版離開文章列表前的捲動位置（手機版列表層保持掛載在底層，位置自動保留）
 const savedWindowScrollY = ref(0)
-const savedPaneScrollTop = ref(0)
+const articleSheetRef = ref<HTMLElement | null>(null)
+const isMobileViewport = ref(typeof window !== 'undefined' ? window.innerWidth <= 1050 : false)
 
-// 輔助函式：同時捲回頂端（相容桌機 window 與手機版獨立分頁 .swipe-page-pane）
-function scrollBlogContainerToTop(behavior: ScrollBehavior = 'instant') {
-  window.scrollTo({ top: 0, behavior })
-  const blogPane = document.querySelector('.blog-page-wrapper') as HTMLElement | null
-  if (blogPane) {
-    blogPane.scrollTo({ top: 0, behavior })
+// 手機版跟手拖曳與進場／退場滑動狀態
+const dragOffsetX = ref(0)
+const isDraggingSheet = ref(false)
+const isClosingSheet = ref(false)
+
+// 計算手機版文章卡片即時位移樣式（桌機版不套用 transform，確保內部 fixed 目錄欄正常）
+const mobileSheetStyle = computed(() => {
+  if (isClosingSheet.value) {
+    return {
+      transform: 'translateX(100%)',
+      transition: 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)'
+    }
+  }
+  if (isDraggingSheet.value) {
+    return {
+      transform: `translateX(${dragOffsetX.value}px)`,
+      transition: 'none'
+    }
+  }
+  if (dragOffsetX.value > 0) {
+    return {
+      transform: 'translateX(0px)',
+      transition: 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)'
+    }
+  }
+  return {}
+})
+
+// 輔助函式：將文章閱讀容器捲回頂端
+function scrollArticleToTop() {
+  if (window.innerWidth > 1050) {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+  if (articleSheetRef.value) {
+    articleSheetRef.value.scrollTo({ top: 0, behavior: 'instant' })
   }
 }
 
 // 點選文章：按需動態載入 public/posts/[id].json
 async function selectPost(id: string) {
-  // 🌟 只有在「從文章列表點進文章」時才記錄位置（在文章內點上一篇/下一篇不覆蓋列表位置）
-  if (!selectedPostId.value) {
+  if (!selectedPostId.value && window.innerWidth > 1050) {
     savedWindowScrollY.value = window.scrollY
-    const blogPane = document.querySelector('.blog-page-wrapper') as HTMLElement | null
-    savedPaneScrollTop.value = blogPane ? blogPane.scrollTop : 0
   }
 
+  dragOffsetX.value = 0
+  isDraggingSheet.value = false
+  isClosingSheet.value = false
   selectedPostId.value = id
   isBlogVisible.value = true
   emit('toggle-lock-scroll', true)
-  scrollBlogContainerToTop('instant')
+
+  await nextTick()
+  scrollArticleToTop()
   requestAnimationFrame(() => {
     updateSidebarPosition()
   })
@@ -183,7 +215,6 @@ async function selectPost(id: string) {
   }
 
   currentDetail.value = null
-  // 🌟 若在 150ms 內就抓完資料，就不顯示「載入中」避免畫面閃爍
   const loadingTimer = setTimeout(() => {
     if (!currentDetail.value) isLoadingPost.value = true
   }, 150)
@@ -193,7 +224,6 @@ async function selectPost(id: string) {
     if (!res.ok) throw new Error(`無法載入文章內容 (HTTP ${res.status})`)
     const data: PostDetail = await res.json()
     detailCache.set(id, data)
-    // 確認使用者目前仍停留在同一篇文章
     if (selectedPostId.value === id) {
       currentDetail.value = data
     }
@@ -208,37 +238,83 @@ async function selectPost(id: string) {
 }
 
 async function backToList() {
+  // 手機版先播完往右滑出動畫再卸載文章層，完整露出底下列表
+  if (window.innerWidth <= 1050 && !isClosingSheet.value) {
+    isDraggingSheet.value = false
+    isClosingSheet.value = true
+    setTimeout(() => {
+      selectedPostId.value = null
+      currentDetail.value = null
+      isClosingSheet.value = false
+      dragOffsetX.value = 0
+      emit('toggle-lock-scroll', false)
+    }, 250)
+    return
+  }
+
   selectedPostId.value = null
   currentDetail.value = null
+  isClosingSheet.value = false
+  dragOffsetX.value = 0
   emit('toggle-lock-scroll', false)
 
-  // 🌟 等列表 DOM 重新渲染完成後，精準恢復離開前的位置
   await nextTick()
   window.scrollTo({ top: savedWindowScrollY.value, behavior: 'instant' })
-  const blogPane = document.querySelector('.blog-page-wrapper') as HTMLElement | null
-  if (blogPane) {
-    blogPane.scrollTo({ top: savedPaneScrollTop.value, behavior: 'instant' })
+}
+
+// 即時跟手向右拖曳返回手勢 (Interactive Drag-to-Back)
+let touchStartX = 0
+let touchStartY = 0
+let touchStartTime = 0
+let gestureAxis: 'none' | 'horizontal' | 'vertical' = 'none'
+
+function handleTouchStart(e: TouchEvent) {
+  if (window.innerWidth > 1050 || isClosingSheet.value) return
+  touchStartX = e.touches[0].clientX
+  touchStartY = e.touches[0].clientY
+  touchStartTime = Date.now()
+  gestureAxis = 'none'
+}
+
+function handleTouchMove(e: TouchEvent) {
+  if (window.innerWidth > 1050 || isClosingSheet.value) return
+  const currentX = e.touches[0].clientX
+  const currentY = e.touches[0].clientY
+  const diffX = currentX - touchStartX
+  const diffY = currentY - touchStartY
+
+  // 鎖定手勢軸向，避免上下閱讀捲動時誤觸左右滑動
+  if (gestureAxis === 'none') {
+    if (Math.abs(diffX) > 10 || Math.abs(diffY) > 10) {
+      gestureAxis = Math.abs(diffX) > Math.abs(diffY) * 1.15 && diffX > 0 ? 'horizontal' : 'vertical'
+    }
+  }
+
+  if (gestureAxis === 'horizontal') {
+    if (e.cancelable) e.preventDefault()
+    isDraggingSheet.value = true
+    dragOffsetX.value = Math.max(0, diffX)
   }
 }
 
-// 手勢向右滑動返回文章列表 (Swipe to Back)
-let touchStartX = 0
-let touchStartY = 0
+function handleTouchEnd() {
+  if (gestureAxis !== 'horizontal') {
+    gestureAxis = 'none'
+    return
+  }
 
-function handleTouchStart(e: TouchEvent) {
-  touchStartX = e.touches[0].clientX
-  touchStartY = e.touches[0].clientY
-}
+  const elapsed = Date.now() - touchStartTime
+  const velocityX = dragOffsetX.value / Math.max(elapsed, 1)
+  const threshold = window.innerWidth * 0.25
 
-function handleTouchEnd(e: TouchEvent) {
-  const touchEndX = e.changedTouches[0].clientX
-  const touchEndY = e.changedTouches[0].clientY
+  isDraggingSheet.value = false
+  gestureAxis = 'none'
 
-  const diffX = touchEndX - touchStartX
-  const diffY = touchEndY - touchStartY
-
-  if (diffX > 70 && Math.abs(diffY) < 60) {
+  // 往右滑超過螢幕 25% 或快速輕撥即順勢滑出返回，否則彈回原位
+  if (dragOffsetX.value > threshold || (dragOffsetX.value > 45 && velocityX > 0.45)) {
     backToList()
+  } else {
+    dragOffsetX.value = 0
   }
 }
 
@@ -252,23 +328,12 @@ function scrollToHeading(id: string) {
 // 動態計算左側目錄的頂部距離，並偵測 Blog 分頁是否在目前螢幕中
 const sidebarTop = ref<number>(360)
 const isBlogVisible = ref<boolean>(true)
-const isScrollingArticle = ref<boolean>(false)
-let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null
 let visibilityObserver: IntersectionObserver | null = null
 let isTicking = false
 
-// 偵測文章滑動：滑動中隱藏左側懸浮 < 按鈕，停下 260ms 後自動顯示
-function handleArticleScrollActivity() {
-  if (!selectedPostId.value) return
-  isScrollingArticle.value = true
-  if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
-  scrollIdleTimer = setTimeout(() => {
-    isScrollingArticle.value = false
-  }, 260)
-}
-
 function updateSidebarPosition() {
-  if (window.innerWidth <= 1050 || isTicking) return
+  isMobileViewport.value = window.innerWidth <= 1050
+  if (isMobileViewport.value || isTicking) return
   isTicking = true
   requestAnimationFrame(() => {
     const container = document.querySelector('.blog-container')
@@ -280,10 +345,18 @@ function updateSidebarPosition() {
   })
 }
 
+// 當從其他分頁（如 ABOUT）切回 BLOG 時，重新對齊左側目錄高度並重置捲動位置
+watch(isBlogVisible, (visible) => {
+  if (visible && selectedPostId.value && window.innerWidth > 1050) {
+    updateSidebarPosition()
+    setTimeout(updateSidebarPosition, 120)
+    setTimeout(updateSidebarPosition, 350)
+  }
+})
+
 onMounted(() => {
   updateSidebarPosition()
   window.addEventListener('scroll', updateSidebarPosition, { passive: true })
-  window.addEventListener('scroll', handleArticleScrollActivity, { capture: true, passive: true })
   window.addEventListener('resize', updateSidebarPosition, { passive: true })
 
   // 監聽 Blog 區塊是否還在目前視窗內（切換去別的分頁時自動隱藏目錄）
@@ -305,9 +378,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('scroll', updateSidebarPosition)
-  window.removeEventListener('scroll', handleArticleScrollActivity, { capture: true })
   window.removeEventListener('resize', updateSidebarPosition)
-  if (scrollIdleTimer) clearTimeout(scrollIdleTimer)
   if (visibilityObserver) {
     visibilityObserver.disconnect()
   }
@@ -316,8 +387,11 @@ onUnmounted(() => {
 
 <template>
   <div class="blog-container">
-    <!-- 1. 文章列表畫面 -->
-    <div v-if="!selectedPostId" class="posts-list-view">
+    <!-- 1. 文章列表畫面（手機版閱讀時保留在底層，桌機版閱讀時隱藏） -->
+    <div
+      class="posts-list-view"
+      :class="{ 'is-background-under-post': Boolean(selectedPostId) }"
+    >
       <div class="blog-list-header">
         <h2 class="section-title">全部文章</h2>
         <div class="header-count">共 {{ filteredPosts.length }} 篇，新的在上面</div>
@@ -376,27 +450,18 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 2. 文章閱讀內頁 -->
-    <div
-      v-else
-      class="post-detail-layout"
-      @touchstart.passive="handleTouchStart"
-      @touchend.passive="handleTouchEnd"
-    >
-      <!-- 🌟 手機／平板專用：螢幕正中央最左側極簡懸浮返回鈕（滑動時隱藏，停下時浮現） -->
-      <button
-        v-show="isBlogVisible"
-        class="mobile-edge-back-btn"
-        :class="{ 'is-scrolling-hidden': isScrollingArticle }"
-        title="返回文章列表"
-        aria-label="返回文章列表"
-        @click="backToList"
+    <!-- 2. 文章閱讀內頁（手機版為覆蓋在列表上方的可拖曳白紙卡） -->
+    <Teleport to="body" :disabled="!isMobileViewport">
+      <div
+        v-if="selectedPostId"
+        ref="articleSheetRef"
+        class="post-detail-layout"
+        :class="{ 'is-dragging-sheet': isDraggingSheet || dragOffsetX > 0 || isClosingSheet }"
+        :style="mobileSheetStyle"
+        @touchstart.passive="handleTouchStart"
+        @touchmove="handleTouchMove"
+        @touchend.passive="handleTouchEnd"
       >
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="15 18 9 12 15 6" />
-        </svg>
-      </button>
-
       <!-- 左側固定目錄欄（桌機版顯示） -->
       <aside
         v-show="isBlogVisible"
@@ -484,7 +549,8 @@ onUnmounted(() => {
           </div>
         </nav>
       </main>
-    </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -661,10 +727,6 @@ onUnmounted(() => {
   z-index: 20;
 }
 
-/* 桌機版預設隱藏手機專用左側懸浮返回鈕 */
-.mobile-edge-back-btn {
-  display: none;
-}
 
 .back-link-btn {
   background: transparent;
@@ -942,11 +1004,25 @@ onUnmounted(() => {
   line-height: 1.4;
 }
 
-/* ==================== 行動端響應式降級 ==================== */
+/* ==================== 行動端響應式降級（原生雙層卡片推入與跟手拖曳） ==================== */
+@keyframes slideInArticleFromRight {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
 @media (max-width: 1050px) {
   .blog-container {
     padding: 20px 16px 120px !important;
     overflow-x: hidden !important;
+  }
+
+  /* 手機版點進文章後，列表層保持掛載在底層（拖曳文章卡片時左側直接透出此列表） */
+  .posts-list-view.is-background-under-post {
+    pointer-events: none;
   }
 
   .detail-title {
@@ -967,56 +1043,30 @@ onUnmounted(() => {
     gap: 16px;
   }
 
+  /* 手機版文章閱讀層：全螢幕覆蓋在最上層的純白獨立捲動卡片，進場從右側滑入 */
   .post-detail-layout {
-    flex-direction: column;
-    gap: 24px;
-    padding-left: 0 !important;
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2000 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    background: #ffffff !important;
+    padding: calc(env(safe-area-inset-top, 0px) + 28px) 18px 120px !important;
+    box-shadow: -8px 0 28px rgba(15, 23, 42, 0.14);
+    will-change: transform;
+    animation: slideInArticleFromRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 
-  /* 手機版隱藏原本上方文字返回欄，改用畫面正中央最左側懸浮 < 按鈕 */
+  /* 手指拖曳或滑出動畫期間，停用進場 animation 讓 inline transform 完全接管 */
+  .post-detail-layout.is-dragging-sheet {
+    animation: none !important;
+  }
+
   .detail-sidebar {
     display: none !important;
-  }
-
-  .mobile-edge-back-btn {
-    position: fixed;
-    left: 10px;
-    top: 50%;
-    transform: translateY(-50%);
-    z-index: 950;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.86);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid rgba(203, 213, 225, 0.85);
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
-    color: #111111;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    cursor: pointer;
-    opacity: 1;
-    pointer-events: auto;
-    -webkit-tap-highlight-color: transparent;
-    transition: opacity 0.22s ease, transform 0.22s ease, background-color 0.18s ease;
-  }
-
-  .mobile-edge-back-btn.is-scrolling-hidden {
-    opacity: 0;
-    transform: translate(-12px, -50%);
-    pointer-events: none;
-  }
-
-  .mobile-edge-back-btn svg {
-    transform: translateX(-1px);
-  }
-
-  .mobile-edge-back-btn:active {
-    transform: translateY(-50%) scale(0.9);
-    background: rgba(241, 245, 249, 0.96);
   }
 
   .post-pagination-section {
@@ -1034,6 +1084,240 @@ onUnmounted(() => {
   .next-col .pagination-card {
     align-items: flex-start;
     text-align: left;
+  }
+}
+
+/* 桌機版閱讀文章時隱藏列表層（手機版則保留在底層） */
+@media (min-width: 1051px) {
+  .posts-list-view.is-background-under-post {
+    display: none;
+  }
+}
+</style>
+
+<!-- 手機版透過 Teleport 傳送到 body 後的專屬樣式（避免污染其他頁面） -->
+<style>
+@media (max-width: 1050px) {
+  body > .post-detail-layout {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2000 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    background: #ffffff !important;
+    padding: calc(env(safe-area-inset-top, 0px) + 28px) 18px 120px !important;
+    box-sizing: border-box;
+    box-shadow: -8px 0 28px rgba(15, 23, 42, 0.14);
+    will-change: transform;
+    animation: slideInArticleFromRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  body > .post-detail-layout.is-dragging-sheet {
+    animation: none !important;
+  }
+
+  body > .post-detail-layout .detail-sidebar {
+    display: none !important;
+  }
+
+  body > .post-detail-layout .detail-main-content {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0 !important;
+    box-sizing: border-box;
+  }
+
+  body > .post-detail-layout .detail-header {
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 24px;
+    margin-bottom: 32px;
+  }
+
+  body > .post-detail-layout .post-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  body > .post-detail-layout .post-category-tag {
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 12px;
+  }
+
+  body > .post-detail-layout .post-date {
+    font-size: 0.85rem;
+    color: #64748b;
+  }
+
+  body > .post-detail-layout .detail-title {
+    font-size: clamp(1.4rem, 5.5vw, 2rem) !important;
+    font-weight: 800;
+    line-height: 1.35 !important;
+    margin: 0 0 12px 0;
+    color: #0f172a;
+    word-break: break-word !important;
+  }
+
+  body > .post-detail-layout .detail-subtitle {
+    font-size: 1.05rem;
+    line-height: 1.6;
+    color: #64748b;
+    margin: 0;
+  }
+
+  body > .post-detail-layout .loading-post-state {
+    color: #64748b;
+    padding: 60px 0;
+    text-align: center;
+    font-size: 0.95rem;
+  }
+
+  body > .post-detail-layout .article-h1 {
+    font-size: 24px;
+    font-weight: 800;
+    color: #0f172a;
+    margin-top: 44px;
+    margin-bottom: 18px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #e2e8f0;
+  }
+
+  body > .post-detail-layout .article-h2 {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1e293b;
+    margin-top: 32px;
+    margin-bottom: 14px;
+  }
+
+  body > .post-detail-layout .markdown-body {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: break-word;
+    word-break: break-word;
+  }
+
+  body > .post-detail-layout .markdown-body p {
+    line-height: 1.85;
+    color: #334155;
+    font-size: 16.5px;
+    margin-bottom: 20px;
+  }
+
+  body > .post-detail-layout .markdown-body ul,
+  body > .post-detail-layout .markdown-body ol {
+    margin: 16px 0;
+    padding-left: 24px;
+    color: #334155;
+    line-height: 1.85;
+  }
+
+  body > .post-detail-layout .markdown-body li {
+    margin-bottom: 8px;
+  }
+
+  body > .post-detail-layout .markdown-body img {
+    max-width: 100%;
+    border-radius: 10px;
+    margin: 24px 0;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+  }
+
+  body > .post-detail-layout .markdown-body pre {
+    background: #0f172a;
+    color: #f8fafc;
+    padding: 16px;
+    border-radius: 8px;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    box-sizing: border-box !important;
+    margin: 24px 0;
+  }
+
+  body > .post-detail-layout .markdown-body :not(pre) > code {
+    background: #f1f5f9;
+    color: #0f172a;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.9em;
+    white-space: normal !important;
+    word-break: break-all !important;
+  }
+
+  body > .post-detail-layout .markdown-body pre code {
+    background: transparent;
+    color: inherit;
+    padding: 0;
+  }
+
+  body > .post-detail-layout .markdown-body table {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    box-sizing: border-box !important;
+    border-collapse: collapse;
+    margin: 24px 0;
+  }
+
+  body > .post-detail-layout .markdown-body th,
+  body > .post-detail-layout .markdown-body td {
+    padding: 8px 12px;
+    border: 1px solid #e2e8f0;
+  }
+
+  body > .post-detail-layout .markdown-body blockquote {
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: 20px 0;
+    padding: 12px 18px;
+    border-left: 4px solid #ea580c;
+    background: #f8fafc;
+  }
+
+  body > .post-detail-layout .post-pagination-section {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-top: 60px;
+    padding-top: 32px;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  body > .post-detail-layout .pagination-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    gap: 6px;
+    padding: 16px 20px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #ffffff;
+    cursor: pointer;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  body > .post-detail-layout .nav-direction {
+    font-size: 12px;
+    font-weight: 700;
+    color: #059669;
+  }
+
+  body > .post-detail-layout .nav-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #0f172a;
+    line-height: 1.4;
   }
 }
 </style>
