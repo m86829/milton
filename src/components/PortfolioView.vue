@@ -103,9 +103,9 @@
                     class="doc-preview-frame"
                   ></iframe>
 
-                  <!-- 表層多頁縮圖 (未互動前墊在黑色遮罩底下) -->
+                  <!-- 表層多頁縮圖 (僅電腦版未互動前墊在黑色遮罩底下) -->
                   <div 
-                    v-if="!projectStates[project.id]?.isActive && getPreviews(project.before).length > 0"
+                    v-if="!isMobile && !projectStates[project.id]?.isActive && getPreviews(project.before).length > 0"
                     class="preview-images-box"
                   >
                     <img 
@@ -119,8 +119,8 @@
                 </template>
 
                 <!-- 3. 單張圖片 -->
-                <div v-else-if="isImage(project.before)" class="panel-img-box">
-                  <img :src="getMediaUrl(project.before)" :alt="project.before?.title || project.title" />
+                <div v-else-if="isImage(project.after)" class="panel-img-box">
+                  <img :src="getMediaUrl(project.after)" :alt="project.after?.title || project.title" loading="eager" />
                 </div>
               </div>
             </div>
@@ -195,9 +195,9 @@
                     class="doc-preview-frame"
                   ></iframe>
 
-                  <!-- 表層多頁縮圖 (未互動前墊在黑色遮罩底下) -->
+                  <!-- 表層多頁縮圖 (僅電腦版未互動前墊在黑色遮罩底下) -->
                   <div 
-                    v-if="!projectStates[project.id]?.isActive && getPreviews(project.after).length > 0"
+                    v-if="!isMobile && !projectStates[project.id]?.isActive && getPreviews(project.before).length > 0"
                     class="preview-images-box"
                   >
                     <img 
@@ -212,7 +212,7 @@
 
                 <!-- 3. 單張圖片 -->
                 <div v-else-if="isImage(project.after)" class="panel-img-box">
-                  <img :src="getMediaUrl(project.after)" :alt="project.after?.title || project.title" />
+                  <img :src="getMediaUrl(project.after)" :alt="project.after?.title || project.title" loading="eager" />
                 </div>
               </div>
             </div>
@@ -237,8 +237,8 @@
             ></button>
           </div>
 
-          <!-- 遮罩層：防誤觸保護 -->
-          <template v-if="hasPdfInProject(project)">
+          <!-- 遮罩層：僅電腦版啟用防誤觸與防 iframe 捲動破圖保護 -->
+          <template v-if="!isMobile && hasPdfInProject(project)">
             <div 
               v-if="!projectStates[project.id]?.hasInteracted" 
               class="global-dark-overlay initial-overlay"
@@ -291,8 +291,8 @@ interface ProjectItem {
   after: ComparisonSide
 }
 
-// 🌟 反轉 Notion 抓下來的陣列順序，與 Notion 畫面由上至下的順序一致
-const projects = reactive<ProjectItem[]>(JSON.parse(JSON.stringify(rawProjects)).reverse())
+// 依照 sync-notion.ts 排好的順序（置頂 Order 優先 + 其餘依建立時間由新到舊）渲染
+const projects = reactive<ProjectItem[]>(JSON.parse(JSON.stringify(rawProjects)))
 
 // 🌟 在標點與分隔線處補上空格，提供標準斷行分詞點
 const formatResponsiveTitle = (title: string) => {
@@ -585,11 +585,8 @@ const MAX_SAVED_PROJECTS = 5
 const rememberedProjects = ref<string[]>([])
 const visiblePrefetchProjects = ref<Set<string>>(new Set())
 
-// 手機端必須「訪客點擊過按鈕」才啟動全頁 WebP 預載；電腦端維持視窗快取
+// 電腦端維持視窗快取與點擊記憶；手機端滑入視窗即直接顯示 WebP 瀏覽器（無需點擊遮罩）
 const shouldRenderPdf = (id: string) => {
-  if (isMobile.value) {
-    return Boolean(projectStates[id]?.hasInteracted)
-  }
   return rememberedProjects.value.includes(id) || visiblePrefetchProjects.value.has(id)
 }
 
@@ -682,6 +679,16 @@ onMounted(() => {
   checkMobile()
   window.addEventListener('resize', checkMobile)
 
+  // 一進入網站就立即在背景下載並完成 GPU 像素解碼所有純圖片專案（如 VPPIA Logo）
+  projects.forEach((proj) => {
+    if (hasBefore(proj) && isImage(proj.before)) {
+      preloadSingleWebp(getMediaUrl(proj.before))
+    }
+    if (isImage(proj.after)) {
+      preloadSingleWebp(getMediaUrl(proj.after))
+    }
+  })
+
   observer = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
       let targetId = ''
@@ -694,44 +701,44 @@ onMounted(() => {
       if (!targetId) return
 
       if (entry.isIntersecting) {
-        // 卡片滑入視窗時，在手機端搶先預載第 1 頁 WebP，點開按鈕即可 0 秒瞬開
+        // 卡片距離視窗 400px 時，若有單張圖片（如 Logo 提案）也一併在背景預載並完成 decode()
         const targetProj = projects.find((p) => p.id === targetId)
-        if (targetProj && isMobile.value) {
-          if (hasBefore(targetProj) && isPdf(targetProj.before)) {
-            preloadSingleWebp(getWebpPageUrl(targetId, 'before', pdfPages[`${targetId}-before`] || 1))
+        if (targetProj) {
+          if (hasBefore(targetProj) && isImage(targetProj.before)) {
+            preloadSingleWebp(getMediaUrl(targetProj.before))
           }
-          if (isPdf(targetProj.after)) {
-            preloadSingleWebp(getWebpPageUrl(targetId, 'after', pdfPages[`${targetId}-after`] || 1))
+          if (isImage(targetProj.after)) {
+            preloadSingleWebp(getMediaUrl(targetProj.after))
           }
         }
 
-        if (debounceTimers.has(targetId)) {
-          clearTimeout(debounceTimers.get(targetId))
-        }
-        const timer = setTimeout(() => {
-          if (!rememberedProjects.value.includes(targetId)) {
-            visiblePrefetchProjects.value.add(targetId)
+        if (isMobile.value) {
+          // 手機端無遮罩：滑入視窗直接顯示並啟動三梯隊全頁 WebP 預載
+          visiblePrefetchProjects.value.add(targetId)
+          initMobileProjectWebp(targetId)
+        } else {
+          if (debounceTimers.has(targetId)) {
+            clearTimeout(debounceTimers.get(targetId))
           }
-          debounceTimers.delete(targetId)
-        }, 300)
-        debounceTimers.set(targetId, timer)
+          const timer = setTimeout(() => {
+            if (!rememberedProjects.value.includes(targetId)) {
+              visiblePrefetchProjects.value.add(targetId)
+            }
+            debounceTimers.delete(targetId)
+          }, 300)
+          debounceTimers.set(targetId, timer)
+        }
       } else {
         if (debounceTimers.has(targetId)) {
           clearTimeout(debounceTimers.get(targetId))
           debounceTimers.delete(targetId)
         }
-        if (!rememberedProjects.value.includes(targetId)) {
-          visiblePrefetchProjects.value.delete(targetId)
-        }
 
-        if (isMobile.value && projectStates[targetId]) {
+        if (isMobile.value) {
+          // 手機端僅停止背景下載其餘頁面，保留已顯示的當前頁圖片，防止卡片高度塌陷造成上下錯位跳動
           stopProjectPreload(targetId)
-          projectStates[targetId].hasInteracted = false
-          projectStates[targetId].isActive = false
-          const idx = rememberedProjects.value.indexOf(targetId)
-          if (idx !== -1) {
-            rememberedProjects.value.splice(idx, 1)
-          }
+        } else if (!rememberedProjects.value.includes(targetId)) {
+          visiblePrefetchProjects.value.delete(targetId)
         }
       }
     })
@@ -901,12 +908,15 @@ onUnmounted(() => {
 }
 
 .single-column-grid .comparison-panel {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  height: auto;
-  min-height: 420px;
-  padding: 2rem;
-}
+    height: auto !important;
+    min-height: unset !important;
+    padding: 0.75rem !important;
+  }
+
+  /* 單張圖片卡片預留保底高度，避免圖片撐開時產生上下版面推擠錯位 */
+  .comparison-panel:has(.panel-img-box) {
+    min-height: 260px !important;
+  }
 
 /* 電腦端原生向量 PDF iframe */
 .doc-preview-frame {

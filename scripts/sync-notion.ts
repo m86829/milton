@@ -507,6 +507,8 @@ async function syncNotionProjects() {
         const tags = props.Tags?.multi_select?.map((t: any) => t.name) || []
         const beforeTitle = props['Before Title']?.rich_text?.[0]?.plain_text || ''
         const afterTitle = props['After Title']?.rich_text?.[0]?.plain_text || ''
+        const order = typeof props.Order?.number === 'number' ? props.Order.number : null
+        const createdTime = page.created_time || ''
 
         console.log(`📁 正在處理專案: ${title}`)
 
@@ -518,6 +520,8 @@ async function syncNotionProjects() {
             title,
             summary,
             tags,
+            order,
+            createdTime,
             before: {
                 title: beforeTitle,
                 pdfUrl: beforeData.mediaUrl,
@@ -536,6 +540,18 @@ async function syncNotionProjects() {
             },
         })
     }
+
+    // 雙層排序：有填 Order 的依數字由小到大（支援 10, 20, 30）；未填的接在後面並依建立時間由新到舊
+    projects.sort((a, b) => {
+        const hasOrderA = a.order !== null
+        const hasOrderB = b.order !== null
+
+        if (hasOrderA && hasOrderB) return a.order! - b.order!
+        if (hasOrderA) return -1
+        if (hasOrderB) return 1
+
+        return new Date(b.createdTime).getTime() - new Date(a.createdTime).getTime()
+    })
 
     fs.writeFileSync(path.join(DATA_DIR, 'projects.json'), JSON.stringify(projects, null, 2), 'utf-8')
     console.log(`🎉 作品集同步完成！共 ${projects.length} 筆專案`)

@@ -1,52 +1,32 @@
 [
   {
-    "id": "4123eb21f1cc807086eed0f3b7884afd",
-    "title": "86頁研究報告排版與公式編排",
-    "summary": "針對臺灣微電網成本效益分析（CBA）實務指引進行全書排版重構：統籌龐雜公式、三層效益堆疊模型與樹林場域實證數據，建立清晰的目錄層級與專業出版級版面規範。\n\n",
+    "id": "40d3eb21f1cc806a8982ee5309952fb0",
+    "title": "透過前後對比，感受視覺及邏輯的優化!",
+    "summary": "",
     "tags": [],
+    "order": 10,
+    "createdTime": "2026-11-03T00:58:00.000Z",
     "before": {
       "title": "",
-      "pdfUrl": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-before.pdf",
-      "url": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-before.pdf",
-      "image": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-before.pdf",
+      "pdfUrl": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-before.pdf",
+      "url": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-before.pdf",
+      "image": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-before.pdf",
       "previews": [
-        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-before-p1.webp",
-        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-before-p2.webp"
+        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-before-p1.webp",
+        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-before-p2.webp"
       ],
-      "pageCount": 91
+      "pageCount": 14
     },
     "after": {
       "title": "",
-      "pdfUrl": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-after.pdf",
-      "url": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-after.pdf",
-      "image": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-after.pdf",
+      "pdfUrl": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-after.pdf",
+      "url": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-after.pdf",
+      "image": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-after.pdf",
       "previews": [
-        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-after-p1.webp",
-        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-after-p2.webp"
+        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-after-p1.webp",
+        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-after-p2.webp"
       ],
-      "pageCount": 86
-    }
-  },
-  {
-    "id": "4123eb21f1cc80b282caf04c2dc77a70",
-    "title": "國科會產學聯盟複審簡報｜全獨立製作",
-    "summary": "獨立包辦簡報視覺重構、資訊圖表設計、動態節奏編排與成片剪輯。將龐雜的產學技術亮點與年度績效指標，轉化為邏輯嚴密、高說服力的審查簡報影音。",
-    "tags": [],
-    "before": {
-      "title": "",
-      "pdfUrl": "",
-      "url": "",
-      "image": "",
-      "previews": [],
-      "pageCount": 0
-    },
-    "after": {
-      "title": "",
-      "pdfUrl": "https://www.youtube.com/watch?v=iw7LrocBaJU",
-      "url": "https://www.youtube.com/watch?v=iw7LrocBaJU",
-      "image": "https://www.youtube.com/watch?v=iw7LrocBaJU",
-      "previews": [],
-      "pageCount": 0
+      "pageCount": 18
     }
   },
   {
@@ -54,6 +34,8 @@
     "title": "藝文長篇紀錄片｜全流程獨立製作",
     "summary": "從現場攝錄影到成片輸出全獨立製作。本紀錄片長達50分鐘，完整呈現貴賓致詞、跨領域藝術對話與現場氛圍。",
     "tags": [],
+    "order": 20,
+    "createdTime": "2026-11-08T05:53:00.000Z",
     "before": {
       "title": "",
       "pdfUrl": "",
@@ -76,6 +58,8 @@
     "title": "品牌識別與意象拆解之概念提案",
     "summary": "針對虛擬電廠的跨領域特性進行品牌視覺探索：將字母轉化為太陽能板、儲能電池、EMS管理平台、智慧節點等核心意象。透過三階段迭代提案，彰顯綠能聚合與數位轉型的產業願景。",
     "tags": [],
+    "order": 30,
+    "createdTime": "2026-11-08T05:10:00.000Z",
     "before": {
       "title": "",
       "pdfUrl": "",
@@ -86,9 +70,33 @@
     },
     "after": {
       "title": "",
-      "pdfUrl": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.png",
-      "url": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.png",
-      "image": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.png",
+      "pdfUrl": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.webp",
+      "url": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.webp",
+      "image": "/projects/project-4123eb21f1cc80dc9769e2420c9e882d-after.webp",
+      "previews": [],
+      "pageCount": 0
+    }
+  },
+  {
+    "id": "4123eb21f1cc80b282caf04c2dc77a70",
+    "title": "協助產學主持人高效展示聯盟成果",
+    "summary": "獨立包辦簡報視覺重構、資訊圖表設計、動態節奏編排與成片剪輯。將龐雜的產學技術亮點與年度績效指標，轉化為邏輯嚴密、高說服力的審查簡報影音。",
+    "tags": [],
+    "order": 40,
+    "createdTime": "2026-11-08T05:57:00.000Z",
+    "before": {
+      "title": "",
+      "pdfUrl": "",
+      "url": "",
+      "image": "",
+      "previews": [],
+      "pageCount": 0
+    },
+    "after": {
+      "title": "",
+      "pdfUrl": "https://www.youtube.com/watch?v=iw7LrocBaJU",
+      "url": "https://www.youtube.com/watch?v=iw7LrocBaJU",
+      "image": "https://www.youtube.com/watch?v=iw7LrocBaJU",
       "previews": [],
       "pageCount": 0
     }
@@ -98,6 +106,8 @@
     "title": "精剪與節奏修飾，打造舒適的觀看體驗",
     "summary": "負責全片精剪與後製包裝，消除贅字停頓並優化節奏，搭配精準字幕大幅提升訪談資訊的吸收效率。",
     "tags": [],
+    "order": 50,
+    "createdTime": "2026-11-08T04:12:00.000Z",
     "before": {
       "title": "",
       "pdfUrl": "",
@@ -116,31 +126,33 @@
     }
   },
   {
-    "id": "40d3eb21f1cc806a8982ee5309952fb0",
-    "title": "透過「前後」對比，感受視覺與邏輯的優化!",
-    "summary": "",
+    "id": "4123eb21f1cc807086eed0f3b7884afd",
+    "title": "86頁研究報告排版與公式編排",
+    "summary": "針對臺灣微電網成本效益分析（CBA）實務指引進行全書排版重構：統籌龐雜公式、三層效益堆疊模型與樹林場域實證數據，建立清晰的目錄層級與專業出版級版面規範。\n\n",
     "tags": [],
+    "order": 60,
+    "createdTime": "2026-11-08T06:25:00.000Z",
     "before": {
       "title": "",
-      "pdfUrl": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-before.pdf",
-      "url": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-before.pdf",
-      "image": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-before.pdf",
+      "pdfUrl": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-before.pdf",
+      "url": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-before.pdf",
+      "image": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-before.pdf",
       "previews": [
-        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-before-p1.webp",
-        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-before-p2.webp"
+        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-before-p1.webp",
+        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-before-p2.webp"
       ],
-      "pageCount": 14
+      "pageCount": 91
     },
     "after": {
       "title": "",
-      "pdfUrl": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-after.pdf",
-      "url": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-after.pdf",
-      "image": "/projects/project-40d3eb21f1cc806a8982ee5309952fb0-after.pdf",
+      "pdfUrl": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-after.pdf",
+      "url": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-after.pdf",
+      "image": "/projects/project-4123eb21f1cc807086eed0f3b7884afd-after.pdf",
       "previews": [
-        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-after-p1.webp",
-        "/previews/project-40d3eb21f1cc806a8982ee5309952fb0-after-p2.webp"
+        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-after-p1.webp",
+        "/previews/project-4123eb21f1cc807086eed0f3b7884afd-after-p2.webp"
       ],
-      "pageCount": 18
+      "pageCount": 86
     }
   }
 ]
