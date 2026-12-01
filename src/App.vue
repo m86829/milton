@@ -13,7 +13,27 @@ function renderMarkdown(content: string) {
 
 // 5 個主分頁的順序定義
 const tabs = ['about', 'solutions', 'home', 'portfolio', 'blog']
-const activeTabIndex = ref(0)
+const STORAGE_TAB_KEY = 'milton_active_tab'
+
+function getInitialTabIndex(): number {
+  if (typeof window === 'undefined') return 0
+  // 1. 優先讀取網址 hash（例如 #blog、#portfolio）
+  const hashName = window.location.hash.replace('#', '').trim().toLowerCase()
+  const hashIdx = tabs.indexOf(hashName)
+  if (hashIdx !== -1) return hashIdx
+
+  // 2. 其次讀取同一個瀏覽器分頁階段紀錄的上次頁面
+  const saved = sessionStorage.getItem(STORAGE_TAB_KEY)
+  if (saved !== null) {
+    const parsed = Number(saved)
+    if (!Number.isNaN(parsed) && parsed >= 0 && parsed < tabs.length) {
+      return parsed
+    }
+  }
+  return 0
+}
+
+const activeTabIndex = ref(getInitialTabIndex())
 
 // 🌟 區分桌機版與手機版（900px 為界線）
 const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth <= 900 : false)
@@ -85,10 +105,20 @@ function syncBottomNavState() {
   }
 }
 
+// 紀錄目前分頁到 sessionStorage 並同步網址 hash（不產生多餘歷史紀錄）
+function persistActiveTab(index: number) {
+  sessionStorage.setItem(STORAGE_TAB_KEY, String(index))
+  const tabName = tabs[index]
+  if (tabName && window.location.hash !== `#${tabName}`) {
+    window.history.replaceState(null, '', `#${tabName}`)
+  }
+}
+
 // 點擊頂部導覽按鈕
 function changeTabByIndex(index: number) {
   const isSameTab = activeTabIndex.value === index
   activeTabIndex.value = index
+  persistActiveTab(index)
   isNavVisible.value = true
 
 if (isMobile.value && scrollerRef.value) {
@@ -129,9 +159,10 @@ function handleHorizontalScroll() {
   const pageWidth = scrollerRef.value.clientWidth
   if (pageWidth === 0) return
 
-  const newIndex = Math.round(scrollLeft / pageWidth)
+const newIndex = Math.round(scrollLeft / pageWidth)
   if (newIndex >= 0 && newIndex < tabs.length && newIndex !== activeTabIndex.value) {
     activeTabIndex.value = newIndex
+    persistActiveTab(newIndex)
     // 切換分頁時自動展開頂端導覽列，讓使用者隨時掌握目前所在分頁
     isNavVisible.value = true
 
@@ -266,10 +297,12 @@ onMounted(() => {
   window.addEventListener('resize', checkDeviceMode)
   window.addEventListener('scroll', handleDesktopWindowScroll, { passive: true }) 
   
-  if (scrollerRef.value) {
-    scrollerRef.value.scrollLeft = 0
-  }
-  nextTick(() => syncBottomNavState())
+  nextTick(() => {
+    if (scrollerRef.value) {
+      scrollerRef.value.scrollLeft = activeTabIndex.value * scrollerRef.value.clientWidth
+    }
+    syncBottomNavState()
+  })
 
   // 背景喚醒 Render 伺服器
   fetch('https://milton-rag-api.onrender.com/').catch(() => {})

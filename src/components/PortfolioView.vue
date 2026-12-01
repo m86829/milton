@@ -66,6 +66,9 @@
                     <img
                       v-if="shouldRenderPdf(project.id) && getActiveWebpSrc(project.id, 'before', project.before)"
                       :src="getActiveWebpSrc(project.id, 'before', project.before)"
+                      :loading="isPriorityPdfProject(project.id) ? 'eager' : 'lazy'"
+                      :decoding="isPriorityPdfProject(project.id) ? 'sync' : 'async'"
+                      :fetchpriority="isPriorityPdfProject(project.id) ? 'high' : 'auto'"
                       class="custom-pdf-webp"
                       :alt="`${project.title} Before 第 ${pdfPages[project.id + '-before'] || 1} 頁`"
                     />
@@ -158,6 +161,9 @@
                     <img
                       v-if="shouldRenderPdf(project.id) && getActiveWebpSrc(project.id, 'after', project.after)"
                       :src="getActiveWebpSrc(project.id, 'after', project.after)"
+                      :loading="isPriorityPdfProject(project.id) ? 'eager' : 'lazy'"
+                      :decoding="isPriorityPdfProject(project.id) ? 'sync' : 'async'"
+                      :fetchpriority="isPriorityPdfProject(project.id) ? 'high' : 'auto'"
                       class="custom-pdf-webp"
                       :alt="`${project.title} After 第 ${pdfPages[project.id + '-after'] || 1} 頁`"
                     />
@@ -267,7 +273,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import rawProjects from '../data/projects.json'
 
 interface ComparisonSide {
@@ -568,6 +574,20 @@ const hasPdfInProject = (project: ProjectItem): boolean => {
   return afterHasPdf || beforeHasPdf
 }
 
+// 🌟 動態鎖定目前排序最前面的前1個 PDF 專案（日後調整順序會自動跟著更新）
+const priorityPdfProjectIds = computed(() => {
+  return new Set(
+    projects
+      .filter((p) => hasPdfInProject(p))
+      .slice(0, 1)
+      .map((p) => p.id)
+  )
+})
+
+const isPriorityPdfProject = (id: string): boolean => {
+  return priorityPdfProjectIds.value.has(id)
+}
+
 const formatPdfUrl = (url?: string) => {
   if (!url) return ''
   return url.includes('#') ? url : `${url}#view=FitH&toolbar=0`
@@ -679,13 +699,38 @@ onMounted(() => {
   checkMobile()
   window.addEventListener('resize', checkMobile)
 
-  // 一進入網站就立即在背景下載並完成 GPU 像素解碼所有純圖片專案（如 VPPIA Logo）
+  // 1. 一進入網站就立即在背景下載並完成 GPU 像素解碼所有純圖片專案（如 VPPIA Logo）
   projects.forEach((proj) => {
     if (hasBefore(proj) && isImage(proj.before)) {
       preloadSingleWebp(getMediaUrl(proj.before))
     }
     if (isImage(proj.after)) {
       preloadSingleWebp(getMediaUrl(proj.after))
+    }
+  })
+
+  // 2. 🌟 動態預解碼：進站待機時就將目前排序「前兩個 PDF 專案」的第一張封面圖提前解碼進 GPU
+  // 無論日後如何調整 projects.json 順序，都會自動鎖定最前面的兩個 PDF 專案
+  const topTwoPdfProjects = projects.filter((p) => hasPdfInProject(p)).slice(0, 2)
+  topTwoPdfProjects.forEach((proj) => {
+    if (hasBefore(proj) && isPdf(proj.before)) {
+      const p1BeforeUrl = getWebpPageUrl(proj.id, 'before', 1)
+      preloadSingleWebp(p1BeforeUrl)
+      if (isMobile.value) {
+        pdfPages[`${proj.id}-before`] = 1
+        activeWebpSrcMap[`${proj.id}-before`] = p1BeforeUrl
+      }
+    }
+    if (isPdf(proj.after)) {
+      const p1AfterUrl = getWebpPageUrl(proj.id, 'after', 1)
+      preloadSingleWebp(p1AfterUrl)
+      if (isMobile.value) {
+        pdfPages[`${proj.id}-after`] = 1
+        activeWebpSrcMap[`${proj.id}-after`] = p1AfterUrl
+      }
+    }
+    if (isMobile.value) {
+      visiblePrefetchProjects.value.add(proj.id)
     }
   })
 

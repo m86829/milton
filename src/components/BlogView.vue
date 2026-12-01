@@ -106,6 +106,7 @@ const filteredPosts = computed(() => {
 const selectedPostId = ref<string | null>(null)
 const currentDetail = ref<PostDetail | null>(null)
 const isLoadingPost = ref<boolean>(false)
+const shouldFadeContent = ref<boolean>(false)
 
 // 記憶體快取：已點擊閱讀過的文章直接快取，重複點開零網路延遲
 const detailCache = new Map<string, PostDetail>()
@@ -164,7 +165,7 @@ const mobileSheetStyle = computed(() => {
   if (isClosingSheet.value) {
     return {
       transform: 'translate3d(100%, 0, 0)',
-      transition: 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)'
+      transition: 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)'
     }
   }
   if (isDraggingSheet.value) {
@@ -173,6 +174,7 @@ const mobileSheetStyle = computed(() => {
       transition: 'none'
     }
   }
+  // 拖曳放開彈回原位期間維持過渡，完全歸位後移除 transform 避免 iOS Safari 重繪閃爍
   if (hasEnteredSheet.value) {
     return {
       transform: 'translate3d(0, 0, 0)',
@@ -192,8 +194,62 @@ function scrollArticleToTop() {
   }
 }
 
-// 點選文章：按需動態載入 public/posts/[id].json
+// 進行中的預抓請求字典，避免重複發送 fetch
+const inflightRequests = new Map<string, Promise<PostDetail | null>>()
+
+// 靜默抓取文章 JSON 並寫入快取（支援懸停/觸碰提前預抓與正式點擊共用）
+function fetchPostDetail(id: string): Promise<PostDetail | null> {
+  if (detailCache.has(id)) {
+    return Promise.resolve(detailCache.get(id)!)
+  }
+  if (inflightRequests.has(id)) {
+    return inflightRequests.get(id)!
+  }
+
+  const req = fetch(`/posts/${id}.json`)
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`無法載入文章內容 (HTTP ${res.status})`)
+      const data: PostDetail = await res.json()
+      detailCache.set(id, data)
+
+      // 順手提取文章內嵌的 <img> 圖片網址，提前下載並解碼進 GPU 快取，防止開啟後撐開跳動
+      if (data.htmlContent) {
+        const imgMatches = Array.from(data.htmlContent.matchAll(/<img[^>]+src=["']([^"']+)["']/gi))
+        imgMatches.forEach((m) => {
+          if (m[1]) {
+            const img = new Image()
+            img.src = m[1]
+            if (typeof img.decode === 'function') {
+              img.decode().catch(() => {})
+            }
+          }
+        })
+      }
+
+      return data
+    })
+    .catch((err) => {
+      console.error('載入文章失敗:', err)
+      return null
+    })
+    .finally(() => {
+      inflightRequests.delete(id)
+    })
+
+  inflightRequests.set(id, req)
+  return req
+}
+
+// 手指剛碰到或滑鼠移上文章列時，提早 100~200ms 在背景預抓 JSON
+function prefetchPost(id: string) {
+  if (!detailCache.has(id) && !inflightRequests.has(id)) {
+    fetchPostDetail(id)
+  }
+}
+
+// 點選文章：按需動態載入 public/posts/[id].json（含骨架屏與滑入動畫停穩保護）
 async function selectPost(id: string) {
+  const isFirstOpenOnMobile = !selectedPostId.value && window.innerWidth <= 1050
   if (!selectedPostId.value && window.innerWidth > 1050) {
     savedWindowScrollY.value = window.scrollY
   }
@@ -206,12 +262,13 @@ async function selectPost(id: string) {
   isBlogVisible.value = true
   emit('toggle-lock-scroll', true)
 
-  // 進場動畫播完後永久解除 CSS animation，避免後續拖曳放開時重播閃跳
+  // 進場動畫播完（0.45s）後永久解除 CSS animation，避免後續拖曳放開時重播閃跳
+  const slideDuration = isFirstOpenOnMobile ? 450 : 0
   setTimeout(() => {
     if (selectedPostId.value === id) {
       hasEnteredSheet.value = true
     }
-  }, 290)
+  }, slideDuration + 10)
 
   await nextTick()
   scrollArticleToTop()
@@ -219,32 +276,32 @@ async function selectPost(id: string) {
     updateSidebarPosition()
   })
 
-  // 若記憶體已有快取，直接秒開
-  if (detailCache.has(id)) {
+  // 桌機版或已在閱讀內頁點擊「上一篇／下一篇」時，若快取命中直接秒開
+  if (detailCache.has(id) && !isFirstOpenOnMobile) {
+    shouldFadeContent.value = false
+    isLoadingPost.value = false
     currentDetail.value = detailCache.get(id)!
     return
   }
 
+  // 手機版初次滑入（無論快取是否已命中）：先以輕量骨架屏滑入，等 450ms 動畫完全停穩後再寫入長文並淡入，避免 iOS Safari 邊滑邊渲染長圖閃爍
+  shouldFadeContent.value = true
   currentDetail.value = null
-  const loadingTimer = setTimeout(() => {
-    if (!currentDetail.value) isLoadingPost.value = true
-  }, 150)
+  isLoadingPost.value = true
+  const enterStartTime = Date.now()
 
-  try {
-    const res = await fetch(`/posts/${id}.json`)
-    if (!res.ok) throw new Error(`無法載入文章內容 (HTTP ${res.status})`)
-    const data: PostDetail = await res.json()
-    detailCache.set(id, data)
-    if (selectedPostId.value === id) {
-      currentDetail.value = data
-    }
-  } catch (err) {
-    console.error('載入文章失敗:', err)
-  } finally {
-    clearTimeout(loadingTimer)
-    if (selectedPostId.value === id) {
-      isLoadingPost.value = false
-    }
+  const data = await fetchPostDetail(id)
+  if (selectedPostId.value !== id) return
+
+  const elapsed = Date.now() - enterStartTime
+  const remainingSlideMs = isFirstOpenOnMobile ? Math.max(0, slideDuration - elapsed) : 0
+  if (remainingSlideMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, remainingSlideMs))
+  }
+
+  if (selectedPostId.value === id) {
+    currentDetail.value = data
+    isLoadingPost.value = false
   }
 }
 
@@ -435,6 +492,8 @@ onUnmounted(() => {
           v-for="post in filteredPosts"
           :key="post.id"
           class="dense-post-row"
+          @mouseenter="prefetchPost(post.id)"
+          @touchstart.passive="prefetchPost(post.id)"
           @click="selectPost(post.id)"
         >
           <div class="row-left-col">
@@ -523,20 +582,28 @@ onUnmounted(() => {
           </p>
         </header>
 
-        <!-- 載入中提示 -->
-        <div v-if="isLoadingPost" class="loading-post-state">
-          文章內容載入中...
+        <!-- 段落骨架屏（預留文章高度，消除版面跳動與閃爍） -->
+        <div v-if="isLoadingPost" class="article-skeleton-wrapper" aria-hidden="true">
+          <div class="skeleton-line w-92"></div>
+          <div class="skeleton-line w-100"></div>
+          <div class="skeleton-line w-85"></div>
+          <div class="skeleton-heading"></div>
+          <div class="skeleton-line w-96"></div>
+          <div class="skeleton-line w-100"></div>
+          <div class="skeleton-line w-78"></div>
+          <div class="skeleton-line w-90"></div>
         </div>
 
-        <!-- 預渲染 HTML 內文 -->
+        <!-- 預渲染 HTML 內文（僅慢網載入後柔順淡入，預抓秒開時直接隨卡片滑入） -->
         <article
           v-else
           class="markdown-body"
+          :class="{ 'article-content-fade': shouldFadeContent }"
           v-html="renderedContent"
         ></article>
 
-        <!-- 底部上一篇 / 下一篇 -->
-        <nav class="post-pagination-section">
+        <!-- 底部上一篇 / 下一篇（等內文高度就緒後再顯示，避免先出現在螢幕中間又被往下推開） -->
+        <nav v-show="!isLoadingPost" class="post-pagination-section">
           <div class="pagination-col prev-col">
             <div
               v-if="prevPost"
@@ -626,12 +693,63 @@ onUnmounted(() => {
   box-shadow: 0 2px 8px rgba(18, 50, 71, 0.2);
 }
 
-.empty-state,
-.loading-post-state {
+.empty-state {
   color: #64748b;
   padding: 60px 0;
   text-align: center;
   font-size: 0.95rem;
+}
+
+/* ==================== 段落骨架屏與內文淡入 ==================== */
+.article-skeleton-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px 0 40px;
+}
+
+.skeleton-heading {
+  height: 26px;
+  width: 48%;
+  margin-top: 24px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s infinite ease-in-out;
+}
+
+.skeleton-line {
+  height: 16px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s infinite ease-in-out;
+}
+
+.skeleton-line.w-100 { width: 100%; }
+.skeleton-line.w-96 { width: 96%; }
+.skeleton-line.w-92 { width: 92%; }
+.skeleton-line.w-90 { width: 90%; }
+.skeleton-line.w-85 { width: 85%; }
+.skeleton-line.w-78 { width: 78%; }
+
+@keyframes skeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.article-content-fade {
+  animation: articleFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes articleFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* ==================== 緊湊型文章列表 ==================== */
@@ -893,10 +1011,15 @@ onUnmounted(() => {
 }
 
 :deep(.markdown-body img) {
+  display: block;
+  width: 100%;
   max-width: 100%;
+  min-height: 180px;
+  background-color: #f8fafc;
   border-radius: 10px;
   margin: 24px 0;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+  transform: translateZ(0);
 }
 
 :deep(.markdown-body) {
@@ -1018,12 +1141,12 @@ onUnmounted(() => {
 /* ==================== 行動端響應式降級（原生雙層卡片推入與跟手拖曳） ==================== */
 @keyframes slideInArticleFromRight {
   from {
-    transform: translateX(100%);
+    transform: translate3d(100%, 0, 0);
   }
   to {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
-}
+}   
 
 @media (max-width: 1050px) {
   .blog-container {
@@ -1068,7 +1191,7 @@ onUnmounted(() => {
     padding: calc(env(safe-area-inset-top, 0px) + 28px) 18px 120px !important;
     box-shadow: -8px 0 28px rgba(15, 23, 42, 0.14);
     will-change: transform;
-    animation: slideInArticleFromRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: slideInArticleFromRight 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 
   /* 手指拖曳或滑出動畫期間，停用進場 animation 讓 inline transform 完全接管 */
@@ -1123,7 +1246,10 @@ onUnmounted(() => {
     box-sizing: border-box;
     box-shadow: -8px 0 28px rgba(15, 23, 42, 0.14);
     will-change: transform;
-    animation: slideInArticleFromRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    contain: layout style paint;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+    animation: slideInArticleFromRight 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 
   body > .post-detail-layout.is-dragging-sheet {
@@ -1138,7 +1264,11 @@ onUnmounted(() => {
     width: 100%;
     max-width: 100%;
     min-width: 0 !important;
+    min-height: calc(100dvh - 140px);
     box-sizing: border-box;
+    transform: translateZ(0);
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
   }
 
   body > .post-detail-layout .detail-header {
@@ -1182,11 +1312,41 @@ onUnmounted(() => {
     margin: 0;
   }
 
-  body > .post-detail-layout .loading-post-state {
-    color: #64748b;
-    padding: 60px 0;
-    text-align: center;
-    font-size: 0.95rem;
+  body > .post-detail-layout .article-skeleton-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 8px 0 40px;
+  }
+
+  body > .post-detail-layout .skeleton-heading {
+    height: 24px;
+    width: 52%;
+    margin-top: 20px;
+    margin-bottom: 4px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: skeletonShimmer 1.4s infinite ease-in-out;
+  }
+
+  body > .post-detail-layout .skeleton-line {
+    height: 16px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: skeletonShimmer 1.4s infinite ease-in-out;
+  }
+
+  body > .post-detail-layout .skeleton-line.w-100 { width: 100%; }
+  body > .post-detail-layout .skeleton-line.w-96 { width: 96%; }
+  body > .post-detail-layout .skeleton-line.w-92 { width: 92%; }
+  body > .post-detail-layout .skeleton-line.w-90 { width: 90%; }
+  body > .post-detail-layout .skeleton-line.w-85 { width: 85%; }
+  body > .post-detail-layout .skeleton-line.w-78 { width: 78%; }
+
+  body > .post-detail-layout .article-content-fade {
+    animation: articleFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   body > .post-detail-layout .article-h1 {
@@ -1235,10 +1395,15 @@ onUnmounted(() => {
   }
 
   body > .post-detail-layout .markdown-body img {
+    display: block;
+    width: 100%;
     max-width: 100%;
+    min-height: 180px;
+    background-color: #f8fafc;
     border-radius: 10px;
     margin: 24px 0;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+    transform: translateZ(0);
   }
 
   body > .post-detail-layout .markdown-body pre {

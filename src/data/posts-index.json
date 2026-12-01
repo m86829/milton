@@ -1,7 +1,25 @@
 [
   {
+    "id": "4293eb21-f1cc-8077-aeab-c55ebc8d5e57",
+    "title": "日誌-優化手機版部落格(文章)UI及動畫",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-01",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
+    "id": "4283eb21-f1cc-8048-99da-d70c859a110a",
+    "title": "日誌-消除字體閃爍與手機版地鐵圖全覽優化",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-01",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
     "id": "4283eb21-f1cc-8037-aa96-c26a6a7f8ff2",
-    "title": "【日誌】2天優化手機版 UI 呈現",
+    "title": "日誌-2天優化手機版 UI 呈現",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-11-30",
@@ -12,16 +30,16 @@
     "id": "4243eb21-f1cc-800e-abee-e936f39124a4",
     "title": "蔡加尼克效應-省己",
     "subtitle": "",
-    "category": "我的讀書筆記",
+    "category": "讀書筆記",
     "date": "2026-11-28",
     "status": "完成",
     "color": "#C2410C"
   },
   {
     "id": "4133eb21-f1cc-8037-b769-c801f64fc4ef",
-    "title": "《納瓦爾寶典》-如何省己",
+    "title": "《納瓦爾寶典》-省己",
     "subtitle": "",
-    "category": "我的讀書筆記",
+    "category": "讀書筆記",
     "date": "2026-11-11",
     "status": "完成",
     "color": "#C2410C"
