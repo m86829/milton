@@ -1,7 +1,25 @@
 [
   {
+    "id": "42a3eb21-f1cc-8078-8b3d-e40173d0a08c",
+    "title": "解決文章圖片低解析度及無法放大問題",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-02",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
+    "id": "4293eb21-f1cc-8049-9916-e986fe0db9ba",
+    "title": "首次成功半自動化WORD排版",
+    "subtitle": "",
+    "category": "AI協作",
+    "date": "2026-12-02",
+    "status": "完成",
+    "color": "#475569"
+  },
+  {
     "id": "4293eb21-f1cc-8077-aeab-c55ebc8d5e57",
-    "title": "日誌-優化手機版部落格(文章)UI及動畫",
+    "title": "優化手機版文章UI及動畫",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-12-01",
@@ -10,7 +28,7 @@
   },
   {
     "id": "4283eb21-f1cc-8048-99da-d70c859a110a",
-    "title": "日誌-消除字體閃爍與手機版地鐵圖全覽優化",
+    "title": "消除字體閃爍與手機版地鐵圖全覽優化",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-12-01",
@@ -19,7 +37,7 @@
   },
   {
     "id": "4283eb21-f1cc-8037-aa96-c26a6a7f8ff2",
-    "title": "日誌-2天優化手機版 UI 呈現",
+    "title": "花2天簡單優化手機版UI呈現",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-11-30",
@@ -55,7 +73,7 @@
   },
   {
     "id": "4133eb21-f1cc-80e1-9215-d0296da7a856",
-    "title": "從 OOM 崩潰到 60fps：Vue 3 作品集在行動端的 PDF 渲染效能死鬥記",
+    "title": "手機版與PDF 渲染效能死鬥記錄",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-11-09",
@@ -64,7 +82,7 @@
   },
   {
     "id": "4123eb21-f1cc-800d-a3c6-c410408cee40",
-    "title": "踩坑紀錄:Node.js 自動轉 PDF 封面文字破碎與比例失真",
+    "title": "Node.js 自動轉 PDF 封面文字破碎",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-11-08",
@@ -118,7 +136,7 @@
   },
   {
     "id": "4113eb21-f1cc-80b5-9580-c311e398455a",
-    "title": "將網站部屬上GitHub及Cloudflare",
+    "title": "如何將網站架到GitHub及Cloudflare?",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-11-07",
@@ -127,7 +145,7 @@
   },
   {
     "id": "4113eb21-f1cc-802f-bb2a-d3bf21d6ad92",
-    "title": "打造由 Notion 動態同步系統",
+    "title": "建立 Notion 自動動態同步的系統",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-11-06",
@@ -136,7 +154,7 @@
   },
   {
     "id": "4103eb21-f1cc-8003-a877-d9de0ddc3f47",
-    "title": "從硬編碼到完全解耦：打造由 Notion 驅動的 Metro-Style 向量時間軸",
+    "title": "打造由Notion驅動的向量時間軸",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-11-07",

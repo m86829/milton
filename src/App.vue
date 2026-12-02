@@ -57,6 +57,13 @@ function checkDeviceMode() {
   }
 }
 
+// 🌟 偵測使用者是否用兩指放大瀏覽器視窗（Visual Viewport > 1）
+const isPinchZoomed = ref(false)
+function handleVisualViewportResize() {
+  if (!window.visualViewport) return
+  isPinchZoomed.value = window.visualViewport.scale > 1.03
+}
+
 const scrollerRef = ref<HTMLElement | null>(null)
 const isNavVisible = ref(true)
 const isNavScrolled = ref(false)
@@ -294,8 +301,10 @@ function handleDesktopWindowScroll() {
 
 onMounted(() => { 
   checkDeviceMode()
+  handleVisualViewportResize()
   window.addEventListener('resize', checkDeviceMode)
-  window.addEventListener('scroll', handleDesktopWindowScroll, { passive: true }) 
+  window.addEventListener('scroll', handleDesktopWindowScroll, { passive: true })
+  window.visualViewport?.addEventListener('resize', handleVisualViewportResize)
   
   nextTick(() => {
     if (scrollerRef.value) {
@@ -310,7 +319,8 @@ onMounted(() => {
 
 onUnmounted(() => { 
   window.removeEventListener('resize', checkDeviceMode)
-  window.removeEventListener('scroll', handleDesktopWindowScroll) 
+  window.removeEventListener('scroll', handleDesktopWindowScroll)
+  window.visualViewport?.removeEventListener('resize', handleVisualViewportResize)
 })
 
 // ==================== Milton AI 助理互動邏輯 ====================
@@ -392,7 +402,7 @@ async function handleSendMessage() {
 </script>
 
 <template>
-  <div class="designer-layout" :class="{ 'mobile-app-shell': isMobile }">
+  <div class="designer-layout" :class="{ 'mobile-app-shell': isMobile, 'is-pinch-zoomed': isPinchZoomed }">
     
     <nav class="navbar" :class="{ 'nav-hidden': !isNavVisible, 'nav-scrolled': isNavScrolled }">
       <div class="nav-container">
@@ -577,8 +587,19 @@ async function handleSendMessage() {
       </transition>
 
       <button class="ai-launcher-btn" :class="{ 'btn-active': isChatOpen }" @click="toggleChat">
-        <span v-if="!isChatOpen" class="launcher-icon">💬</span>
-        <span v-else class="launcher-icon">✕</span>
+        <span v-if="!isChatOpen" class="launcher-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+            <path d="M20 3v4" />
+            <path d="M22 5h-4" />
+          </svg>
+        </span>
+        <span v-else class="launcher-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </span>
         <span v-if="!isChatOpen" class="launcher-label">詢問 AI 助理</span>
       </button>
     </div>
@@ -605,10 +626,10 @@ async function handleSendMessage() {
   background: linear-gradient(
     to bottom,
     #ffffff 0px,
-    #ffffff 83px,
-    #2c4257 83px,
-    #2c4257 203px,
-    #f8fafc 203px
+    #ffffff 89px,
+    #2c4257 89px,
+    #2c4257 209px,
+    #f8fafc 209px
   );
 }
 
@@ -645,6 +666,19 @@ async function handleSendMessage() {
 .main-scroller-container.snap-locked {
   overflow-x: hidden !important;
   touch-action: pan-y !important;
+}
+
+/* 🌟 兩指放大網頁視窗時，暫時關閉橫向分頁吸附並開放全方向自由平移 */
+.designer-layout.mobile-app-shell.is-pinch-zoomed,
+.designer-layout.mobile-app-shell.is-pinch-zoomed .main-scroller-container,
+.designer-layout.mobile-app-shell.is-pinch-zoomed .swipe-page-pane {
+  scroll-snap-type: none !important;
+  overscroll-behavior: auto !important;
+  touch-action: auto !important;
+}
+
+.designer-layout.mobile-app-shell.is-pinch-zoomed .main-scroller-container {
+  overflow-x: hidden !important;
 }
 
 /* 🌟 每個分頁各自擁有獨立的垂直捲軸（滑到底就是自己的 Footer，完全零空白、零跳躍） */
@@ -751,7 +785,7 @@ async function handleSendMessage() {
 
   /* 每個獨立分頁內的 Banner 與 Footer 貼合調整 */
   .swipe-page-pane .page-banner {
-    margin-top: 83px;
+    margin-top: 89px;
     height: 120px;
     background-color: #2c4257;
   }
@@ -896,7 +930,10 @@ async function handleSendMessage() {
 }
 
 .launcher-icon {
-  font-size: 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 
 .milton-chat-card {

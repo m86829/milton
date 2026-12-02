@@ -393,6 +393,333 @@ function scrollToHeading(id: string) {
   }
 }
 
+// ==================== Threads 風格全螢幕相簿燈箱（Shared Element 原圖飛入飛出＋兩指縮放） ====================
+const lightboxImageSrc = ref<string | null>(null)
+const lightboxImageAlt = ref<string>('')
+const lightboxImgRef = ref<HTMLImageElement | null>(null)
+let lightboxOriginImgEl: HTMLImageElement | null = null
+
+const lbScale = ref(1)
+const lbTranslateX = ref(0)
+const lbTranslateY = ref(0)
+const lbIsAnimating = ref(false)
+const lbIsClosing = ref(false)
+const lbIsDraggingDismiss = ref(false)
+const lbBgOpacity = ref(0.95)
+const lbImgOpacity = ref(1)
+
+const lightboxBackdropStyle = computed(() => ({
+  backgroundColor: `rgba(0, 0, 0, ${lbIsClosing.value ? 0 : lbBgOpacity.value})`,
+  transition: lbIsAnimating.value || lbIsClosing.value ? 'background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+}))
+
+const lightboxImgStyle = computed(() => ({
+  transform: `translate3d(${lbTranslateX.value}px, ${lbTranslateY.value}px, 0) scale(${lbScale.value})`,
+  opacity: lbImgOpacity.value,
+  transition: lbIsAnimating.value || lbIsClosing.value
+    ? 'transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
+    : 'none'
+}))
+
+// 計算燈箱大圖相對於文章原圖的 FLIP 位移與縮放比例
+function getOriginFlipTransform() {
+  if (!lightboxOriginImgEl || !lightboxImgRef.value) return null
+  const originRect = lightboxOriginImgEl.getBoundingClientRect()
+  const targetWidth = lightboxImgRef.value.offsetWidth
+  const targetHeight = lightboxImgRef.value.offsetHeight
+  if (!originRect.width || !originRect.height || !targetWidth || !targetHeight) return null
+
+  const originCenterX = originRect.left + originRect.width / 2
+  const originCenterY = originRect.top + originRect.height / 2
+  const viewportCenterX = window.innerWidth / 2
+  const viewportCenterY = window.innerHeight / 2
+
+  return {
+    x: originCenterX - viewportCenterX,
+    y: originCenterY - viewportCenterY,
+    scale: Math.min(originRect.width / targetWidth, originRect.height / targetHeight)
+  }
+}
+
+function resetLightboxTransform(animate = false) {
+  lbIsAnimating.value = animate
+  lbIsDraggingDismiss.value = false
+  lbScale.value = 1
+  lbTranslateX.value = 0
+  lbTranslateY.value = 0
+  lbBgOpacity.value = 0.95
+  lbImgOpacity.value = 1
+  if (animate) {
+    setTimeout(() => {
+      lbIsAnimating.value = false
+    }, 300)
+  }
+}
+
+async function handleArticleContentClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null
+  if (target && target.tagName === 'IMG') {
+    const imgEl = target as HTMLImageElement
+    if (imgEl.src) {
+      lightboxOriginImgEl = imgEl
+      lbIsClosing.value = false
+      lbIsDraggingDismiss.value = false
+      lbIsAnimating.value = false
+      lbBgOpacity.value = 0
+      lbImgOpacity.value = 1
+      lightboxImageSrc.value = imgEl.src
+      lightboxImageAlt.value = imgEl.alt || '文章圖片檢視'
+
+      await nextTick()
+      const startFlip = getOriginFlipTransform()
+      if (startFlip) {
+        // 先無動畫對齊文章原圖位置與大小，下一幀再平滑展開到全螢幕正中央
+        lbScale.value = startFlip.scale
+        lbTranslateX.value = startFlip.x
+        lbTranslateY.value = startFlip.y
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resetLightboxTransform(true)
+          })
+        })
+      } else {
+        resetLightboxTransform(false)
+      }
+    }
+  }
+}
+
+function closeLightbox(flyBackToOrigin = true) {
+  if (lbIsClosing.value) return
+  lbIsClosing.value = true
+  lbIsAnimating.value = true
+  lbBgOpacity.value = 0
+
+  if (flyBackToOrigin) {
+    const endFlip = getOriginFlipTransform()
+    if (endFlip) {
+      // 平滑飛回文章裡原圖的精準位置與大小
+      lbScale.value = endFlip.scale
+      lbTranslateX.value = endFlip.x
+      lbTranslateY.value = endFlip.y
+    } else {
+      lbImgOpacity.value = 0
+    }
+  } else {
+    lbImgOpacity.value = 0
+  }
+
+  setTimeout(() => {
+    lightboxImageSrc.value = null
+    lightboxImageAlt.value = ''
+    lightboxOriginImgEl = null
+    lbIsClosing.value = false
+    resetLightboxTransform(false)
+  }, 210)
+}
+
+// 限制放大平移時不超出圖片合理邊界
+function clampLightboxPan(x: number, y: number, scale: number) {
+  const img = lightboxImgRef.value
+  if (!img || scale <= 1) return { x: 0, y: 0 }
+  const maxOffsetX = Math.max(0, (img.offsetWidth * scale - window.innerWidth) / 2 + 24)
+  const maxOffsetY = Math.max(0, (img.offsetHeight * scale - window.innerHeight) / 2 + 24)
+  return {
+    x: Math.max(-maxOffsetX, Math.min(maxOffsetX, x)),
+    y: Math.max(-maxOffsetY, Math.min(maxOffsetY, y))
+  }
+}
+
+// 燈箱手勢狀態變數（支援雙指縮放、雙擊放大、未放大時任意方向拖曳關閉）
+let lbGestureMode: 'none' | 'pan-or-dismiss' | 'pinch' = 'none'
+let lbStartX = 0
+let lbStartY = 0
+let lbStartTranslateX = 0
+let lbStartTranslateY = 0
+let lbStartTime = 0
+let lbInitialPinchDist = 0
+let lbInitialScale = 1
+let lbPinchMidX = 0
+let lbPinchMidY = 0
+let lbLastTapTime = 0
+let lbLastTapX = 0
+let lbLastTapY = 0
+
+function getTouchDistance(t1: Touch, t2: Touch) {
+  return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY)
+}
+
+function handleLightboxTouchStart(e: TouchEvent) {
+  if (lbIsClosing.value) return
+  lbIsAnimating.value = false
+
+  if (e.touches.length === 2) {
+    lbGestureMode = 'pinch'
+    lbInitialPinchDist = getTouchDistance(e.touches[0], e.touches[1])
+    lbInitialScale = lbScale.value
+    lbStartTranslateX = lbTranslateX.value
+    lbStartTranslateY = lbTranslateY.value
+    lbPinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - window.innerWidth / 2
+    lbPinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - window.innerHeight / 2
+  } else if (e.touches.length === 1) {
+    const touch = e.touches[0]
+    const now = Date.now()
+
+    // 偵測雙擊（300ms 內連續點擊同一區域）：在 1x 與 2.5x 間平滑切換
+    if (
+      now - lbLastTapTime < 300 &&
+      Math.hypot(touch.clientX - lbLastTapX, touch.clientY - lbLastTapY) < 32
+    ) {
+      lbLastTapTime = 0
+      lbGestureMode = 'none'
+      if (lbScale.value > 1.05) {
+        resetLightboxTransform(true)
+      } else {
+        const targetScale = 2.5
+        const tapOffsetX = touch.clientX - window.innerWidth / 2
+        const tapOffsetY = touch.clientY - window.innerHeight / 2
+        const clamped = clampLightboxPan(-tapOffsetX * 1.2, -tapOffsetY * 1.2, targetScale)
+        lbIsAnimating.value = true
+        lbScale.value = targetScale
+        lbTranslateX.value = clamped.x
+        lbTranslateY.value = clamped.y
+        lbBgOpacity.value = 0.95
+        setTimeout(() => {
+          lbIsAnimating.value = false
+        }, 280)
+      }
+      return
+    }
+
+    lbLastTapTime = now
+    lbLastTapX = touch.clientX
+    lbLastTapY = touch.clientY
+
+    lbGestureMode = 'pan-or-dismiss'
+    lbStartX = touch.clientX
+    lbStartY = touch.clientY
+    lbStartTranslateX = lbTranslateX.value
+    lbStartTranslateY = lbTranslateY.value
+    lbStartTime = now
+  }
+}
+
+function handleLightboxTouchMove(e: TouchEvent) {
+  if (lbIsClosing.value) return
+  if (e.cancelable) e.preventDefault()
+
+  if (lbGestureMode === 'pinch' && e.touches.length === 2) {
+    const currentDist = getTouchDistance(e.touches[0], e.touches[1])
+    const ratio = currentDist / Math.max(lbInitialPinchDist, 1)
+    const nextScale = Math.max(1, Math.min(4.5, lbInitialScale * ratio))
+    const scaleDelta = nextScale / lbInitialScale
+
+    lbScale.value = nextScale
+    if (nextScale === 1) {
+      lbTranslateX.value = 0
+      lbTranslateY.value = 0
+    } else {
+      const clamped = clampLightboxPan(
+        lbPinchMidX - (lbPinchMidX - lbStartTranslateX) * scaleDelta,
+        lbPinchMidY - (lbPinchMidY - lbStartTranslateY) * scaleDelta,
+        nextScale
+      )
+      lbTranslateX.value = clamped.x
+      lbTranslateY.value = clamped.y
+    }
+    lbBgOpacity.value = 0.95
+  } else if (lbGestureMode === 'pan-or-dismiss' && e.touches.length === 1) {
+    const dx = e.touches[0].clientX - lbStartX
+    const dy = e.touches[0].clientY - lbStartY
+
+    if (lbScale.value > 1.02) {
+      // 已放大狀態：單指自由平移檢視圖片細節
+      const clamped = clampLightboxPan(lbStartTranslateX + dx, lbStartTranslateY + dy, lbScale.value)
+      lbTranslateX.value = clamped.x
+      lbTranslateY.value = clamped.y
+    } else {
+      // 未放大狀態（Threads 手感）：上下左右任一方向跟手滑動，背景透明度隨距離漸淡，並隱藏右上角關閉鈕
+      lbTranslateX.value = dx
+      lbTranslateY.value = dy
+      const dist = Math.hypot(dx, dy)
+      lbIsDraggingDismiss.value = dist > 8
+      lbBgOpacity.value = Math.max(0.18, 0.95 - (dist / 320) * 0.77)
+    }
+  }
+}
+
+function handleLightboxTouchEnd(e: TouchEvent) {
+  if (lbIsClosing.value) return
+
+  // 雙指縮放放開後，若剩下一根手指，平順過渡避免跳動；全部放開則檢查倍率回彈
+  if (e.touches.length > 0) {
+    lbGestureMode = 'none'
+    return
+  }
+
+  if (lbGestureMode === 'pinch') {
+    lbGestureMode = 'none'
+    if (lbScale.value <= 1.05) {
+      resetLightboxTransform(true)
+    } else {
+      const clamped = clampLightboxPan(lbTranslateX.value, lbTranslateY.value, lbScale.value)
+      lbIsAnimating.value = true
+      lbTranslateX.value = clamped.x
+      lbTranslateY.value = clamped.y
+      setTimeout(() => {
+        lbIsAnimating.value = false
+      }, 280)
+    }
+    return
+  }
+
+  if (lbGestureMode === 'pan-or-dismiss') {
+    lbGestureMode = 'none'
+    lbIsDraggingDismiss.value = false
+    if (lbScale.value <= 1.02) {
+      const dist = Math.hypot(lbTranslateX.value, lbTranslateY.value)
+      const elapsed = Math.max(Date.now() - lbStartTime, 1)
+      const velocity = dist / elapsed
+
+      // 往任何方向滑動超過 95px 或快速輕撥即順勢滑出螢幕關閉
+      if (dist > 95 || (dist > 45 && velocity > 0.45)) {
+        const factor = dist > 0 ? Math.max(window.innerWidth, window.innerHeight) / dist : 2
+        lbIsAnimating.value = true
+        lbTranslateX.value = lbTranslateX.value * factor
+        lbTranslateY.value = lbTranslateY.value * factor
+        closeLightbox(false)
+      } else {
+        resetLightboxTransform(true)
+      }
+    }
+  }
+}
+
+// 桌機版支援滑鼠雙擊放大／還原
+function handleLightboxDoubleClick(e: MouseEvent) {
+  if (lbScale.value > 1.05) {
+    resetLightboxTransform(true)
+  } else {
+    const targetScale = 2.2
+    const offsetX = e.clientX - window.innerWidth / 2
+    const offsetY = e.clientY - window.innerHeight / 2
+    const clamped = clampLightboxPan(-offsetX * 1.1, -offsetY * 1.1, targetScale)
+    lbIsAnimating.value = true
+    lbScale.value = targetScale
+    lbTranslateX.value = clamped.x
+    lbTranslateY.value = clamped.y
+    setTimeout(() => {
+      lbIsAnimating.value = false
+    }, 280)
+  }
+}
+
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && lightboxImageSrc.value) {
+    closeLightbox()
+  }
+}
+
 // 動態計算左側目錄的頂部距離，並偵測 Blog 分頁是否在目前螢幕中
 const sidebarTop = ref<number>(360)
 const isBlogVisible = ref<boolean>(true)
@@ -426,6 +753,7 @@ onMounted(() => {
   updateSidebarPosition()
   window.addEventListener('scroll', updateSidebarPosition, { passive: true })
   window.addEventListener('resize', updateSidebarPosition, { passive: true })
+  window.addEventListener('keydown', handleGlobalKeydown)
 
   // 監聽 Blog 區塊是否還在目前視窗內（切換去別的分頁時自動隱藏目錄）
   const container = document.querySelector('.blog-container')
@@ -447,6 +775,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('scroll', updateSidebarPosition)
   window.removeEventListener('resize', updateSidebarPosition)
+  window.removeEventListener('keydown', handleGlobalKeydown)
   if (visibilityObserver) {
     visibilityObserver.disconnect()
   }
@@ -465,8 +794,8 @@ onUnmounted(() => {
         <div class="header-count">共 {{ filteredPosts.length }} 篇，新的在上面</div>
       </div>
 
-      <!-- 自動擴充分類切換列 -->
-      <div class="category-tabs-bar">
+      <!-- 自動擴充分類切換列（手機版單排橫向滑動，阻止冒泡避免誤觸全站橫向分頁切換） -->
+      <div class="category-tabs-bar" @touchmove.stop>
         <button
           v-for="cat in categories"
           :key="cat"
@@ -599,6 +928,7 @@ onUnmounted(() => {
           v-else
           class="markdown-body"
           :class="{ 'article-content-fade': shouldFadeContent }"
+          @click="handleArticleContentClick"
           v-html="renderedContent"
         ></article>
 
@@ -627,6 +957,46 @@ onUnmounted(() => {
           </div>
         </nav>
       </main>
+      </div>
+    </Teleport>
+
+    <!-- Threads 風格全螢幕相簿燈箱（無多餘文字、兩指縮放、未放大時任意方向滑動關閉） -->
+    <Teleport to="body">
+      <div
+        v-if="lightboxImageSrc"
+        class="article-image-lightbox"
+        :class="{ 'is-closing': lbIsClosing }"
+        role="dialog"
+        aria-modal="true"
+        :style="lightboxBackdropStyle"
+        @touchstart="handleLightboxTouchStart"
+        @touchmove="handleLightboxTouchMove"
+        @touchend="handleLightboxTouchEnd"
+        @touchcancel="handleLightboxTouchEnd"
+      >
+        <button
+          type="button"
+          class="lightbox-close-btn"
+          :class="{ 'is-hidden': lbIsClosing || lbIsDraggingDismiss }"
+          aria-label="關閉圖片檢視"
+          @click.stop="closeLightbox"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+
+        <div class="lightbox-stage">
+          <img
+            ref="lightboxImgRef"
+            :src="lightboxImageSrc"
+            :alt="lightboxImageAlt"
+            class="lightbox-full-img"
+            :style="lightboxImgStyle"
+            @dblclick="handleLightboxDoubleClick"
+          />
+        </div>
       </div>
     </Teleport>
   </div>
@@ -772,12 +1142,14 @@ onUnmounted(() => {
   border-radius: 6px;
 }
 
-.dense-post-row:hover {
-  background-color: rgba(248, 250, 252, 0.8);
-}
+@media (hover: hover) and (pointer: fine) {
+  .dense-post-row:hover {
+    background-color: rgba(248, 250, 252, 0.8);
+  }
 
-.dense-post-row:hover .row-title {
-  color: #15803d;
+  .dense-post-row:hover .row-title {
+    color: #15803d;
+  }
 }
 
 .row-left-col {
@@ -1012,14 +1384,18 @@ onUnmounted(() => {
 
 :deep(.markdown-body img) {
   display: block;
-  width: 100%;
+  width: auto;
   max-width: 100%;
-  min-height: 180px;
-  background-color: #f8fafc;
+  height: auto;
   border-radius: 10px;
-  margin: 24px 0;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
-  transform: translateZ(0);
+  margin: 24px auto;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+  cursor: zoom-in;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+:deep(.markdown-body img:hover) {
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
 }
 
 :deep(.markdown-body) {
@@ -1152,6 +1528,45 @@ onUnmounted(() => {
   .blog-container {
     padding: 20px 16px 120px !important;
     overflow-x: hidden !important;
+  }
+
+  /* 手機版：縮小「全部文章」並與篇數合併靠左，對齊下方分類按鈕 */
+  .blog-list-header {
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 1rem;
+  }
+
+  .section-title {
+    font-size: 1.35rem;
+    color: #0f172a;
+  }
+
+  .header-count {
+    font-size: 0.85rem;
+    color: #64748b;
+  }
+
+  /* 手機版：分類膠囊改為單排橫向滑動，隱藏捲動條並預留右側滑動提示 */
+  .category-tabs-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+    scrollbar-width: none;
+    margin: 0 -16px 1.5rem;
+    padding: 2px 16px 6px;
+  }
+
+  .category-tabs-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cat-tab-btn {
+    flex-shrink: 0;
   }
 
   /* 手機版點進文章後，列表層保持掛載在底層（拖曳文章卡片時左側直接透出此列表） */
@@ -1396,14 +1811,13 @@ onUnmounted(() => {
 
   body > .post-detail-layout .markdown-body img {
     display: block;
-    width: 100%;
+    width: auto;
     max-width: 100%;
-    min-height: 180px;
-    background-color: #f8fafc;
+    height: auto;
     border-radius: 10px;
-    margin: 24px 0;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
-    transform: translateZ(0);
+    margin: 24px auto;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    cursor: zoom-in;
   }
 
   body > .post-detail-layout .markdown-body pre {
@@ -1495,5 +1909,82 @@ onUnmounted(() => {
     color: #0f172a;
     line-height: 1.4;
   }
+}
+
+/* ==================== Threads 風格全螢幕相簿燈箱（桌機與手機共用） ==================== */
+.article-image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.article-image-lightbox.is-closing,
+.article-image-lightbox.is-closing * {
+  pointer-events: none !important;
+  touch-action: auto !important;
+}
+
+.lightbox-close-btn {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  right: 18px;
+  z-index: 10000;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(38, 38, 38, 0.82);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.12s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+
+.lightbox-close-btn.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+.lightbox-close-btn:hover {
+  background: rgba(64, 64, 64, 0.92);
+  transform: scale(1.06);
+}
+
+.lightbox-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 12px;
+  box-sizing: border-box;
+  pointer-events: auto;
+}
+
+.lightbox-full-img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  will-change: transform;
+  transform-origin: center center;
+  pointer-events: auto;
+  -webkit-user-drag: none;
 }
 </style>

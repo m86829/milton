@@ -14,6 +14,7 @@ html {
   /* 🌟 全域防爆：防止中英連續字元、括號等不折行撐爆視窗 */
   overflow-wrap: break-word;
   word-break: break-word;
+  touch-action: manipulation;
 }
 
 body {
@@ -26,6 +27,7 @@ body {
   font-family: var(--font-main);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  touch-action: manipulation;
 }
 
 /* ====================================================
@@ -777,7 +779,7 @@ select {
   }
 
   .page-banner {
-    margin-top: 83px;
+    margin-top: 89px;
     height: 120px;
   }
 
