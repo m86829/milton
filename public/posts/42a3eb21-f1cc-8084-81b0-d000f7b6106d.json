@@ -1,0 +1,33 @@
+{
+  "id": "42a3eb21-f1cc-8084-81b0-d000f7b6106d",
+  "title": "優化AI 助理手機版聊天室",
+  "subtitle": "",
+  "category": "個人網站",
+  "date": "2026-12-03",
+  "status": "完成",
+  "color": "#15803D",
+  "toc": [
+    {
+      "id": "1-問題卡點與設計方向確立",
+      "text": "1. 問題卡點與設計方向確立",
+      "level": 2
+    },
+    {
+      "id": "2-暴力測試過程與邊界問題排除",
+      "text": "2. 暴力測試過程與邊界問題排除",
+      "level": 2
+    },
+    {
+      "id": "3-進出場動態與視覺質感收尾",
+      "text": "3. 進出場動態與視覺質感收尾",
+      "level": 2
+    },
+    {
+      "id": "4-關鍵經驗總結",
+      "text": "4. 關鍵經驗總結",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<h2 id=\"1-問題卡點與設計方向確立\" class=\"article-h2\">1. 問題卡點與設計方向確立</h2><ul>\n<li><strong>最初卡點（方向錯誤）：</strong> 早期嘗試用 JS 監聽 <code>visualViewport.offsetTop</code> 並動態修改容器 <code>top</code> / <code>margin-top</code> 與 <code>height</code>（搭配 <code>requestAnimationFrame</code>），結果與 iOS Safari 原生的「下半部輸入框自動置中推擠」機制互相拉扯，導致標題列被頂出螢幕、出現半秒白框閃爍。</li>\n<li><strong>對標 LINE 的正確架構：</strong> 原生 LINE 點擊輸入框時，<strong>頂部標題列從頭到尾釘在原地不動</strong>，只有下半部輸入區與訊息視窗順著鍵盤上緣收放。</li>\n<li><strong>突破關鍵（業界實戰解法）：</strong> 放棄「事後用 JS 追趕補償高度與位移」的思路，改採業界（Telegram Web / ChatGPT Mobile Web）驗證的組合方案：<ol>\n<li>外層聊天室固定 <code>100dvh</code> 滿版不重排，僅用 GPU <code>transform: translate3d</code> 單獨平移底部輸入區，並同步增加訊息區 <code>padding-bottom</code>。</li>\n<li>攔截觸控點擊，改用原生的 <code>input.focus({ preventScroll: true })</code> 事前阻斷 Safari 的頁面推擠。</li>\n<li>針對訊息未滿一頁或滑到頂／底端時加入 <code>touchmove</code> 邊界鎖定，防止手指滑動拉出底層空白。</li>\n</ol>\n</li>\n</ul>\n<hr>\n<h2 id=\"2-暴力測試過程與邊界問題排除\" class=\"article-h2\">2. 暴力測試過程與邊界問題排除</h2><p>在單次正常點擊輸入框已經穩定貼齊鍵盤後，透過各種極端點擊方式進行壓力測試，陸續抓出並解決了三個隱藏邊界 Bug：</p>\n<h3>測試案例 A：點擊「發送鍵（↑）與文字中間」的空白縫隙，鍵盤彈出後輸入框直接消失</h3><ul>\n<li><strong>原因分析：</strong> 原本的 <code>@touchend</code> 攔截只綁定在 <code>&lt;input&gt;</code> 標籤上，沒有涵蓋外層 <code>.chat-input-pill</code> 膠囊容器的右側內距。點到該縫隙時會漏掉 <code>preventScroll: true</code> 攔截，觸發 Safari 原生推擠導致 <code>offsetTop</code> 變大，進而把鍵盤高度算成 <code>0</code>，使輸入框留在原位被鍵盤蓋住。</li>\n<li><strong>解決方案：</strong> 將觸控攔截事件移至整顆輸入膠囊 <code>.chat-input-pill</code>（僅排除 <code>.chat-send-btn</code>），並修正鍵盤高度計算公式（<code>window.innerHeight - vv.height</code>），搭配鍵盤升起期間的多時間點高度同步檢查。</li>\n</ul>\n<h3>測試案例 B：在輸入框同一位置「快速連點三下」，頂端出現白條並跳動閃爍</h3><ul>\n<li><strong>原因分析：</strong> 第一下已經聚焦後，第二、三下快速連點會被 iOS Safari 判定為「雙擊選詞／三擊全選」手勢，繞過 <code>focus({ preventScroll: true })</code> 強制拉動視窗，與歸零捲動邏輯產生拉扯。</li>\n<li><strong>解決方案：</strong> 加入聚焦狀態判斷（已聚焦時不再重複觸發聚焦流程），並在監聽捲動時即時將意外的 <code>window.scrollY</code> 歸零。</li>\n</ul>\n<h3>測試案例 C：輸入框打字後 → 點中間對話區取消打字（失焦）→ 再對輸入框「快速連點兩下」，跳動問題復發</h3><ul>\n<li><strong>原因分析：</strong> 輸入框內已有文字時，失焦後第一下點下去（<code>0ms</code>）剛進入聚焦；緊接著第二下（約 <code>150ms</code> 後）在手指剛碰到螢幕的 <code>touchstart</code> 瞬間，瀏覽器底層就已經發動「文字選取與游標定位推擠」，原本寫在 <code>touchend</code> 階段才攔截已經太晚。</li>\n<li><strong>解決方案：</strong> 將攔截時機提前至 <code><strong>touchstart</strong></code><strong> 階段</strong>，並實作 <strong>500ms 時間冷卻鎖（Cooldown）</strong>——只要距離上次點擊小於 <code>500ms</code>，在手指碰觸螢幕的 <code>0ms</code> 瞬間就直接 <code>e.preventDefault()</code> 吞掉事件，徹底杜絕雙擊選字觸發的視窗推擠。</li>\n</ul>\n<hr>\n<h2 id=\"3-進出場動態與視覺質感收尾\" class=\"article-h2\">3. 進出場動態與視覺質感收尾</h2><ul>\n<li><strong>修正「縮成圓球」的變形不適感：</strong> 滿版畫面直接縮放成小圓點（<code>scale(0.08)</code> + 圓角變形）會造成內容與文字嚴重擠壓失真，改為業界標準的<strong>方向性微幅縮放（</strong><code><strong>scale(0.97)</strong></code><strong>）＋ 柔順淡入淡出</strong>，縮放原點對齊右下角按鈕中心，並為按鈕圖示加入 <code>90°</code> 旋轉過渡。</li>\n<li><strong>消除退場時的深藍色塊閃爍：</strong> 在退場動畫期間透過 <code>:has(.milton-chat-card)</code> 暫時覆蓋外層容器的 Banner 深藍漸層托底色，避免背後主頁重繪空檔閃出深藍橫條。</li>\n<li><strong>放慢進場節奏：</strong> 將開啟過渡時間調整為 <code>0.42s</code>（退場 <code>0.32s</code>），讓滿版白底介面柔和浮現，提升視覺舒適度。</li>\n</ul>\n<hr>\n<h2 id=\"4-關鍵經驗總結\" class=\"article-h2\">4. 關鍵經驗總結</h2><ul>\n<li><strong>iOS Safari 滿版輸入體驗鐵律：</strong> 絕對不要跟 Safari 的原生視窗推擠硬碰硬（不要動態改外層容器 <code>top</code> 或 <code>height</code>）；必須在 <code><strong>touchstart</strong></code><strong> 階段就用 </strong><code><strong>preventDefault()</strong></code><strong> + </strong><code><strong>focus({ preventScroll: true })</strong></code><strong> 事前阻斷</strong>，並搭配 <strong>500ms 連點冷卻鎖</strong> 防範文字選取手勢。</li>\n<li><strong>測試標準：</strong> 開發手機網頁聊天室時，不能只測「單次正常點擊」，必須涵蓋 <strong>「膠囊邊緣縫隙點擊」、「快速三連擊」、「有字狀態下失焦再雙連擊」</strong> 三種暴力測試情境才算真正過關。</li>\n</ul>\n",
+  "plainText": "1. 問題卡點與設計方向確立 最初卡點（方向錯誤）： 早期嘗試用 JS 監聽 visualViewport.offsetTop 並動態修改容器 top / margin-top 與 height （搭配 requestAnimationFrame ），結果與 iOS Safari 原生的「下半部輸入框自動置中推擠」機制互相拉扯，導致標題列被頂出螢幕、出現半秒白框閃爍。 對標 LINE 的正確架構： 原生 LINE 點擊輸入框時， 頂部標題列從頭到尾釘在原地不動 ，只有下半部輸入區與訊息視窗順著鍵盤上緣收放。 突破關鍵（業界實戰解法）： 放棄「事後用 JS 追趕補償高度與位移」的思路，改採業界（Telegram Web / ChatGPT Mobile Web）驗證的組合方案： 外層聊天室固定 100dvh 滿版不重排，僅用 GPU transform: translate3d 單獨平移底部輸入區，並同步增加訊息區 padding-bottom 。 攔截觸控點擊，改用原生的 input.focus({ preventScroll: true }) 事前阻斷 Safari 的頁面推擠。 針對訊息未滿一頁或滑到頂／底端時加入 touchmove 邊界鎖定，防止手指滑動拉出底層空白。 2. 暴力測試過程與邊界問題排除 在單次正常點擊輸入框已經穩定貼齊鍵盤後，透過各種極端點擊方式進行壓力測試，陸續抓出並解決了三個隱藏邊界 Bug： 測試案例 A：點擊「發送鍵（↑）與文字中間」的空白縫隙，鍵盤彈出後輸入框直接消失 原因分析： 原本的 @touchend 攔截只綁定在 <input> 標籤上，沒有涵蓋外層 .chat-input-pill 膠囊容器的右側內距。點到該縫隙時會漏掉 preventScroll: true 攔截，觸發 Safari 原生推擠導致 offsetTop 變大，進而把鍵盤高度算成 0 ，使輸入框留在原位被鍵盤蓋住。 解決方案： 將觸控攔截事件移至整顆輸入膠囊 .chat-input-pill （僅排除 .chat-send-btn ），並修正鍵盤高度計算公式（ window.innerHeight - vv.height ），搭配鍵盤升起期間的多時間點高度同步檢查。 測試案例 B：在輸入框同一位置「快速連點三下」，頂端出現白條並跳動閃爍 原因分析： 第一下已經聚焦後，第二、三下快速連點會被 iOS Safari 判定為「雙擊選詞／三擊全選」手勢，繞過 focus({ preventScroll: true }) 強制拉動視窗，與歸零捲動邏輯產生拉扯。 解決方案： 加入聚焦狀態判斷（已聚焦時不再重複觸發聚焦流程），並在監聽捲動時即時將意外的 window.scrollY 歸零。 測試案例 C：輸入框打字後 → 點中間對話區取消打字（失焦）→ 再對輸入框「快速連點兩下」，跳動問題復發 原因分析： 輸入框內已有文字時，失焦後第一下點下去（ 0ms ）剛進入聚焦；緊接著第二下（約 150ms 後）在手指剛碰到螢幕的 touchstart 瞬間，瀏覽器底層就已經發動「文字選取與游標定位推擠」，原本寫在 touchend 階段才攔截已經太晚。 解決方案： 將攔截時機提前至 touchstart 階段 ，並實作 500ms 時間冷卻鎖（Cooldown） ——只要距離上次點擊小於 500ms ，在手指碰觸螢幕的 0ms 瞬間就直接 e.preventDefault() 吞掉事件，徹底杜絕雙擊選字觸發的視窗推擠。 3. 進出場動態與視覺質感收尾 修正「縮成圓球」的變形不適感： 滿版畫面直接縮放成小圓點（ scale(0.08) + 圓角變形）會造成內容與文字嚴重擠壓失真，改為業界標準的 方向性微幅縮放（ scale(0.97) ）＋ 柔順淡入淡出 ，縮放原點對齊右下角按鈕中心，並為按鈕圖示加入 90° 旋轉過渡。 消除退場時的深藍色塊閃爍： 在退場動畫期間透過 :has(.milton-chat-card) 暫時覆蓋外層容器的 Banner 深藍漸層托底色，避免背後主頁重繪空檔閃出深藍橫條。 放慢進場節奏： 將開啟過渡時間調整為 0.42s （退場 0.32s ），讓滿版白底介面柔和浮現，提升視覺舒適度。 4. 關鍵經驗總結 iOS Safari 滿版輸入體驗鐵律： 絕對不要跟 Safari 的原生視窗推擠硬碰硬（不要動態改外層容器 top 或 height ）；必須在 touchstart 階段就用 preventDefault() + focus({ preventScroll: true }) 事前阻斷 ，並搭配 500ms 連點冷卻鎖 防範文字選取手勢。 測試標準： 開發手機網頁聊天室時，不能只測「單次正常點擊」，必須涵蓋 「膠囊邊緣縫隙點擊」、「快速三連擊」、「有字狀態下失焦再雙連擊」 三種暴力測試情境才算真正過關。"
+}

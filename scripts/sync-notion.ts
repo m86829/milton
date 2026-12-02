@@ -72,10 +72,33 @@ function richTextToHtml(richTexts: any[]): string {
     }).join('')
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// 🌟 防 Notion 429 限流包裝器：每次請求前微幅節流，遇到 rate_limited 自動等待重試
+async function safePageToMarkdown(blockOrPageId: string, retries = 5): Promise<any[]> {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+            await sleep(350) // 控制在 Notion API 每秒 3 次請求的安全範圍內
+            return await n2m.pageToMarkdown(blockOrPageId)
+        } catch (err: any) {
+            const isRateLimit = err?.code === 'rate_limited' || err?.status === 429
+            if (isRateLimit && attempt < retries) {
+                const retryAfterSec = Number(err?.headers?.get?.('retry-after')) || 2
+                const waitMs = (retryAfterSec + attempt) * 1000
+                console.warn(`  ⏳ 觸發 Notion API 頻率限制，等待 ${waitMs / 1000} 秒後進行第 ${attempt} 次重試...`)
+                await sleep(waitMs)
+                continue
+            }
+            throw err
+        }
+    }
+    return []
+}
+
 // 🌟 輔助函式：遞迴取得並縮排所有巢狀子區塊（解決「怎麼克服」底下空心圓點子項目消失的問題）
 async function renderChildrenWithIndent(block: any): Promise<string> {
     if (!block.has_children) return ''
-    const childBlocks = await n2m.pageToMarkdown(block.id)
+    const childBlocks = await safePageToMarkdown(block.id)
     const childMd = n2m.toMarkdownString(childBlocks).parent
     if (!childMd) return ''
     return '\n' + childMd
@@ -396,7 +419,7 @@ async function syncNotionPosts() {
         const status = page.properties.Status?.status?.name || page.properties.Status?.select?.name || 'Done'
         const color = page.properties.Color?.select?.name || page.properties.Color?.rich_text?.[0]?.plain_text || '#ea580c'
 
-        const mdBlocks = await n2m.pageToMarkdown(pageId)
+        const mdBlocks = await safePageToMarkdown(pageId)
         let mdString = n2m.toMarkdownString(mdBlocks).parent
 
         // 下載並替換文章內圖片
