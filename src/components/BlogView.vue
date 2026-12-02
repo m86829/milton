@@ -979,7 +979,7 @@ onUnmounted(() => {
           class="lightbox-close-btn"
           :class="{ 'is-hidden': lbIsClosing || lbIsDraggingDismiss }"
           aria-label="關閉圖片檢視"
-          @click.stop="closeLightbox"
+          @click.stop="closeLightbox()"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
