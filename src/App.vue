@@ -62,6 +62,7 @@ const isPinchZoomed = ref(false)
 function handleVisualViewportResize() {
   if (!window.visualViewport) return
   isPinchZoomed.value = window.visualViewport.scale > 1.03
+  updateMobileChatViewport()
 }
 
 const scrollerRef = ref<HTMLElement | null>(null)
@@ -277,7 +278,12 @@ function scrollToTop() {
 // 桌機版：偵測 window 垂直滾輪方向與是否已達內容底部
 let lastDesktopScrollY = 0
 function handleDesktopWindowScroll() {
-  if (isMobile.value) return
+  if (isMobile.value) {
+    if (isChatOpen.value && window.scrollY !== 0) {
+      window.scrollTo(0, 0)
+    }
+    return
+  }
   const currentScrollY = window.scrollY
   const contentBottomY = getDesktopContentBottomY()
 
@@ -305,6 +311,7 @@ onMounted(() => {
   window.addEventListener('resize', checkDeviceMode)
   window.addEventListener('scroll', handleDesktopWindowScroll, { passive: true })
   window.visualViewport?.addEventListener('resize', handleVisualViewportResize)
+  window.visualViewport?.addEventListener('scroll', handleVisualViewportResize)
   
   nextTick(() => {
     if (scrollerRef.value) {
@@ -321,6 +328,7 @@ onUnmounted(() => {
   window.removeEventListener('resize', checkDeviceMode)
   window.removeEventListener('scroll', handleDesktopWindowScroll)
   window.visualViewport?.removeEventListener('resize', handleVisualViewportResize)
+  window.visualViewport?.removeEventListener('scroll', handleVisualViewportResize)
 })
 
 // ==================== Milton AI 助理互動邏輯 ====================
@@ -332,26 +340,135 @@ interface ChatMessage {
 const isChatOpen = ref(false)
 const inputMessage = ref('')
 const isLoading = ref(false)
+const isSlowWakeup = ref(false)
 const chatMessagesRef = ref<HTMLElement | null>(null)
+let slowWakeupTimer: ReturnType<typeof setTimeout> | null = null
+
+const quickPrompts = ['專長', '人格特質', '最近讀過的書']
 
 const messages = ref<ChatMessage[]>([
   {
     role: 'assistant',
-    content: '您好！我是 Milton 的個人AI助理。您可以詢問我關於 Milton 的學歷、工作經歷、專業專案等問題！\n\n*(💡 提示：若雲端伺服器處於待機狀態，首次發問需等待約 30~50 秒喚醒，感謝您的耐心等候！)*'
+    content: '您好！我是 Milton 的個人 AI 助理，歡迎詢問關於他的專案作品、學經歷或個人特質！'
   }
 ])
+
+// 仿 LINE 原生手感：外層容器固定 100dvh 零重排、零閃爍，僅用 GPU translateY 平移底部輸入區
+const chatInputRef = ref<HTMLInputElement | null>(null)
+const mobileKeyboardHeight = ref<number>(0)
+const isMobileKeyboardOpen = ref<boolean>(false)
+
+function updateMobileChatViewport() {
+  if (window.innerWidth > 768 || !window.visualViewport) return
+  if (isChatOpen.value && window.scrollY !== 0) {
+    window.scrollTo(0, 0)
+  }
+  const vv = window.visualViewport
+  const kbHeight = Math.max(0, window.innerHeight - vv.height)
+  isMobileKeyboardOpen.value = kbHeight > 100
+  mobileKeyboardHeight.value = kbHeight > 100 ? kbHeight : 0
+
+  if (isChatOpen.value && kbHeight > 100) {
+    scrollToBottom()
+  }
+}
+
+function syncKeyboardHeightRepeatedly() {
+  ;[0, 120, 300].forEach((delay) => {
+    setTimeout(() => {
+      updateMobileChatViewport()
+    }, delay)
+  })
+}
+
+// 1. 在 touchstart 瞬間攔截連續快速點擊（500ms 內），徹底杜絕 iOS Safari 雙擊/三擊選字推擠
+let lastInputTapTime = 0
+function handleChatInputTouchStart(e: TouchEvent) {
+  if (window.innerWidth > 768 || isLoading.value || !chatInputRef.value) return
+  const target = e.target as HTMLElement | null
+  if (target?.closest('.chat-send-btn')) return
+
+  const now = Date.now()
+  if (now - lastInputTapTime < 500) {
+    // 500ms 內的連點直接吞掉，不讓 Safari 觸發雙擊選字與視窗推擠
+    e.preventDefault()
+    return
+  }
+  lastInputTapTime = now
+
+  if (document.activeElement !== chatInputRef.value) {
+    e.preventDefault()
+    chatInputRef.value.focus({ preventScroll: true })
+    syncKeyboardHeightRepeatedly()
+    scrollToBottom()
+  }
+}
+
+function handleChatInputFocus() {
+  if (window.innerWidth > 768) return
+  syncKeyboardHeightRepeatedly()
+  scrollToBottom()
+}
+
+// 2. 阻擋標題列與輸入區的手指拖動穿透，防止拉出底層空白
+function preventOuterTouchMove(e: TouchEvent) {
+  if (window.innerWidth <= 768) {
+    e.preventDefault()
+  }
+}
+
+// 3. 訊息區邊界觸控鎖定：訊息未滿一頁或已滑到頂／底時阻止事件穿透到外層視窗
+let msgTouchStartY = 0
+function handleMessagesTouchStart(e: TouchEvent) {
+  msgTouchStartY = e.touches[0].clientY
+}
+
+function handleMessagesTouchMove(e: TouchEvent) {
+  if (window.innerWidth > 768 || !chatMessagesRef.value) return
+  const el = chatMessagesRef.value
+  const currentY = e.touches[0].clientY
+  const deltaY = currentY - msgTouchStartY
+  const isNoOverflow = el.scrollHeight <= el.clientHeight + 1
+  const isAtTop = el.scrollTop <= 0 && deltaY > 0
+  const isAtBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 && deltaY < 0
+
+  if (isNoOverflow || isAtTop || isAtBottom) {
+    e.preventDefault()
+  }
+}
 
 let hasPrewarmed = false
 
 function toggleChat() {
   isChatOpen.value = !isChatOpen.value
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('ios-chat-lock', isChatOpen.value && window.innerWidth <= 768)
+    document.body.classList.toggle('ios-chat-lock', isChatOpen.value && window.innerWidth <= 768)
+  }
   if (isChatOpen.value) {
+    window.scrollTo(0, 0)
+    updateMobileChatViewport()
     scrollToBottom()
 
     if (!hasPrewarmed) {
       hasPrewarmed = true
       fetch('https://milton-rag-api.onrender.com/').catch(() => {})
     }
+  } else {
+    mobileKeyboardHeight.value = 0
+    isMobileKeyboardOpen.value = false
+  }
+}
+
+// 抽屜頂部手把／標題列向下輕滑關閉手勢
+let sheetTouchStartY = 0
+function handleSheetHeaderTouchStart(e: TouchEvent) {
+  sheetTouchStartY = e.touches[0].clientY
+}
+function handleSheetHeaderTouchEnd(e: TouchEvent) {
+  const diffY = e.changedTouches[0].clientY - sheetTouchStartY
+  if (diffY > 55 && isChatOpen.value) {
+    isChatOpen.value = false
   }
 }
 
@@ -362,6 +479,12 @@ async function scrollToBottom() {
   }
 }
 
+function sendQuickPrompt(promptText: string) {
+  if (isLoading.value) return
+  inputMessage.value = promptText
+  handleSendMessage()
+}
+
 async function handleSendMessage() {
   const query = inputMessage.value.trim()
   if (!query || isLoading.value) return
@@ -369,6 +492,14 @@ async function handleSendMessage() {
   messages.value.push({ role: 'user', content: query })
   inputMessage.value = ''
   isLoading.value = true
+  isSlowWakeup.value = false
+  if (slowWakeupTimer) clearTimeout(slowWakeupTimer)
+  slowWakeupTimer = setTimeout(() => {
+    if (isLoading.value) {
+      isSlowWakeup.value = true
+      scrollToBottom()
+    }
+  }, 3500)
   scrollToBottom()
 
   try {
@@ -395,6 +526,8 @@ async function handleSendMessage() {
       content: '目前與雲端 AI 助理連線逾時或失敗，請稍候片刻重新整理後再試一次。'
     })
   } finally {
+    if (slowWakeupTimer) clearTimeout(slowWakeupTimer)
+    isSlowWakeup.value = false
     isLoading.value = false
     scrollToBottom()
   }
@@ -402,7 +535,14 @@ async function handleSendMessage() {
 </script>
 
 <template>
-  <div class="designer-layout" :class="{ 'mobile-app-shell': isMobile, 'is-pinch-zoomed': isPinchZoomed }">
+  <div
+    class="designer-layout"
+    :class="{
+      'mobile-app-shell': isMobile,
+      'is-pinch-zoomed': isPinchZoomed,
+      'chat-fullscreen-active': isMobile && isChatOpen
+    }"
+  >
     
     <nav class="navbar" :class="{ 'nav-hidden': !isNavVisible, 'nav-scrolled': isNavScrolled }">
       <div class="nav-container">
@@ -535,21 +675,54 @@ async function handleSendMessage() {
     </transition>
 
     <!-- Milton AI 懸浮對話助理 -->
-    <div class="milton-ai-widget">
+    <div class="milton-ai-widget" :class="{ 'is-chat-open': isChatOpen }">
+      <!-- 手機版背景微暗遮罩（點擊空白處即可關閉） -->
+      <transition name="backdrop-fade">
+        <div
+          v-if="isChatOpen"
+          class="chat-mobile-backdrop"
+          aria-hidden="true"
+          @click="toggleChat"
+        ></div>
+      </transition>
+
       <transition name="chat-slide">
-        <div v-if="isChatOpen" class="milton-chat-card">
-          <div class="chat-header">
-            <div class="chat-header-title">
-              <span class="chat-status-dot"></span>
-              <div>
-                <div class="title-main">Milton AI 助理</div>
-                <div class="title-sub">RAG 履歷即時知識庫</div>
+        <div
+          v-if="isChatOpen"
+          class="milton-chat-card"
+          :class="{ 'is-keyboard-open': isMobileKeyboardOpen }"
+          :style="{ '--mobile-kb-height': `${mobileKeyboardHeight}px` }"
+        >
+          <div
+            class="chat-header"
+            @touchstart.passive="handleSheetHeaderTouchStart"
+            @touchend.passive="handleSheetHeaderTouchEnd"
+            @touchmove="preventOuterTouchMove"
+          >
+            <div class="sheet-drag-handle" aria-hidden="true"></div>
+            <div class="chat-header-row">
+              <div class="chat-header-title">
+                <span class="chat-status-dot"></span>
+                <div>
+                  <div class="title-main">Milton AI 助理</div>
+                  <div class="title-sub">RAG 履歷即時知識庫</div>
+                </div>
               </div>
+              <button class="chat-close-btn" @click="toggleChat" title="關閉視窗" aria-label="關閉視窗">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
             </div>
-            <button class="chat-close-btn" @click="toggleChat" title="關閉視窗">✕</button>
           </div>
 
-          <div ref="chatMessagesRef" class="chat-messages-container">
+          <div
+            ref="chatMessagesRef"
+            class="chat-messages-container"
+            @touchstart.passive="handleMessagesTouchStart"
+            @touchmove="handleMessagesTouchMove"
+          >
             <div 
               v-for="(msg, mIdx) in messages" 
               :key="mIdx" 
@@ -559,29 +732,56 @@ async function handleSendMessage() {
             </div>
 
             <div v-if="isLoading" class="chat-bubble-wrapper bubble-bot-wrap">
-              <div class="chat-bubble chat-loading">
-                <span class="loading-dot"></span>
-                <span class="loading-dot"></span>
-                <span class="loading-dot"></span>
+              <div class="chat-bubble chat-loading-box">
+                <div class="chat-loading">
+                  <span class="loading-dot"></span>
+                  <span class="loading-dot"></span>
+                  <span class="loading-dot"></span>
+                </div>
+                <div v-if="isSlowWakeup" class="wakeup-hint">
+                  雲端伺服器喚醒中，首次啟動約需 30～50 秒，請稍候…
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="chat-input-area">
-            <input 
-              v-model="inputMessage" 
-              type="text" 
-              placeholder="詢問 Milton 的學歷、經歷、作品..." 
-              :disabled="isLoading"
-              @keyup.enter="handleSendMessage"
-            />
-            <button 
-              class="chat-send-btn" 
-              :disabled="isLoading || !inputMessage.trim()" 
-              @click="handleSendMessage"
-            >
-              發送
-            </button>
+          <div class="chat-input-area" @touchmove="preventOuterTouchMove">
+            <!-- 置底於輸入框正上方的 3 個快捷提問膠囊 -->
+            <div v-if="messages.length === 1 && !isLoading" class="quick-prompts-row">
+              <button
+                v-for="prompt in quickPrompts"
+                :key="prompt"
+                type="button"
+                class="quick-prompt-chip"
+                @click="sendQuickPrompt(prompt)"
+              >
+                {{ prompt }}
+              </button>
+            </div>
+
+            <div class="chat-input-pill" @touchstart="handleChatInputTouchStart">
+              <input 
+                ref="chatInputRef"
+                v-model="inputMessage" 
+                type="text" 
+                placeholder="詢問 Milton 的學歷、經歷、作品..." 
+                :disabled="isLoading"
+                @focus="handleChatInputFocus"
+                @blur="updateMobileChatViewport"
+                @keyup.enter="handleSendMessage"
+              />
+              <button 
+                class="chat-send-btn" 
+                :disabled="isLoading || !inputMessage.trim()" 
+                aria-label="發送訊息"
+                @click="handleSendMessage"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="19" x2="12" y2="5"></line>
+                  <polyline points="5 12 12 5 19 12"></polyline>
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
       </transition>
@@ -895,11 +1095,15 @@ async function handleSendMessage() {
   position: fixed;
   bottom: 24px;
   right: 24px;
-  z-index: 1000;
+  z-index: 2500;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   font-family: inherit;
+}
+
+.chat-mobile-backdrop {
+  display: none;
 }
 
 .ai-launcher-btn {
@@ -918,10 +1122,16 @@ async function handleSendMessage() {
   transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.ai-launcher-btn:hover {
-  background: #15803d;
-  transform: translateY(-2px);
-  box-shadow: 0 12px 30px rgba(21, 128, 61, 0.35);
+@media (hover: hover) {
+  .ai-launcher-btn:hover {
+    background: #1e4966;
+    transform: translateY(-2px);
+    box-shadow: 0 12px 30px rgba(18, 50, 71, 0.35);
+  }
+}
+
+.ai-launcher-btn {
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ai-launcher-btn.btn-active {
@@ -934,6 +1144,11 @@ async function handleSendMessage() {
   align-items: center;
   justify-content: center;
   line-height: 1;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ai-launcher-btn.btn-active .launcher-icon {
+  transform: rotate(90deg);
 }
 
 .milton-chat-card {
@@ -948,6 +1163,7 @@ async function handleSendMessage() {
   flex-direction: column;
   overflow: hidden;
   margin-bottom: 14px;
+  transform-origin: bottom right;
 }
 
 .chat-header {
@@ -955,9 +1171,19 @@ async function handleSendMessage() {
   color: #ffffff;
   padding: 14px 18px;
   display: flex;
+  flex-direction: column;
+  border-bottom: 2px solid #15803d;
+}
+
+.sheet-drag-handle {
+  display: none;
+}
+
+.chat-header-row {
+  display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 2px solid #15803d;
+  width: 100%;
 }
 
 .chat-header-title {
@@ -987,17 +1213,22 @@ async function handleSendMessage() {
 }
 
 .chat-close-btn {
-  background: transparent;
+  background: rgba(255, 255, 255, 0.08);
   border: none;
-  color: #94a3b8;
-  font-size: 1.2rem;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  padding: 4px;
-  line-height: 1;
-  transition: color 0.15s ease;
+  padding: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .chat-close-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
   color: #ffffff;
 }
 
@@ -1005,6 +1236,8 @@ async function handleSendMessage() {
   flex: 1;
   padding: 16px;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1025,11 +1258,11 @@ async function handleSendMessage() {
 }
 
 .chat-bubble {
-  max-width: 82%;
+  max-width: 84%;
   padding: 10px 14px;
   border-radius: 14px;
-  font-size: 0.9rem;
-  line-height: 1.5;
+  font-size: 0.92rem;
+  line-height: 1.55;
   white-space: normal;
   word-break: break-word;
 }
@@ -1046,6 +1279,36 @@ async function handleSendMessage() {
   border: 1px solid #e2e8f0;
   border-bottom-left-radius: 4px;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+/* 快捷提問膠囊列（置底於輸入框正上方） */
+.quick-prompts-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.quick-prompt-chip {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #123247;
+  border-radius: 9999px;
+  padding: 6px 14px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.quick-prompt-chip:hover {
+  background: #f1f5f9;
+  border-color: #123247;
+}
+
+.quick-prompt-chip:active {
+  transform: scale(0.96);
 }
 
 .chat-bubble.markdown-body :deep(p) {
@@ -1080,11 +1343,23 @@ async function handleSendMessage() {
   color: #ffffff;
 }
 
+.chat-loading-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+}
+
 .chat-loading {
   display: flex;
   gap: 5px;
-  padding: 12px 16px;
   align-items: center;
+}
+
+.wakeup-hint {
+  font-size: 0.78rem;
+  color: #64748b;
+  line-height: 1.45;
 }
 
 .loading-dot {
@@ -1103,76 +1378,106 @@ async function handleSendMessage() {
   40% { transform: scale(1); }
 }
 
+/* 膠囊統合輸入區 */
 .chat-input-area {
-  display: flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  width: 100% !important;
-  max-width: 100% !important;
-  box-sizing: border-box !important;
-  padding: 10px 12px !important;
-  background: #ffffff !important;
-  border-top: 1px solid #e2e8f0 !important;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
 }
 
-.chat-input-area input {
-  flex: 1 1 0% !important;
-  min-width: 0 !important;
-  width: 100% !important;
-  height: 40px !important;
-  box-sizing: border-box !important;
-  padding: 0 10px !important;
-  border: 1px solid #cbd5e1 !important;
-  border-radius: 8px !important;
-  font-size: 16px !important;
-  outline: none !important;
-  transition: border-color 0.2s ease !important;
+.chat-input-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 4px 4px 14px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 9999px;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
-.chat-input-area input:focus {
-  border-color: #15803d !important;
+.chat-input-pill:focus-within {
+  background: #ffffff;
+  border-color: #15803d;
+}
+
+.chat-input-pill input {
+  flex: 1 1 0%;
+  min-width: 0;
+  width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 15px;
+  color: #0f172a;
+  outline: none;
 }
 
 .chat-send-btn {
-  flex: 0 0 54px !important;
-  width: 54px !important;
-  height: 40px !important;
-  box-sizing: border-box !important;
-  white-space: nowrap !important;
-  background: #15803d !important;
-  color: #ffffff !important;
-  border: none !important;
-  border-radius: 8px !important;
-  padding: 0 !important;
-  font-size: 14px !important;
-  font-weight: 700 !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  cursor: pointer !important;
-  transition: background 0.2s ease !important;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #15803d;
+  color: #ffffff;
+  border: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
 }
 
 .chat-send-btn:hover:not(:disabled) {
-  background: #166534 !important;
+  background: #166534;
+}
+
+.chat-send-btn:active:not(:disabled) {
+  transform: scale(0.92);
 }
 
 .chat-send-btn:disabled {
-  opacity: 0.5 !important;
-  cursor: not-allowed !important;
+  background: #cbd5e1;
+  cursor: not-allowed;
 }
 
-.chat-slide-enter-active,
+.chat-slide-enter-active {
+  transition:
+    transform 0.52s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.48s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 .chat-slide-leave-active {
-  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    transform 0.32s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.28s ease;
+  pointer-events: none;
 }
 
 .chat-slide-enter-from,
 .chat-slide-leave-to {
   opacity: 0;
-  transform: translateY(16px) scale(0.96);
+  transform: translate3d(0, 8px, 0) scale(0.97);
 }
 
+.backdrop-fade-enter-active,
+.backdrop-fade-leave-active {
+  transition: opacity 0.25s ease;
+}
+
+.backdrop-fade-enter-from,
+.backdrop-fade-leave-to {
+  opacity: 0;
+}
+
+/* 🌟 手機版（≤ 768px）：全螢幕整版聊天室 ＋ 關閉鈕固定右下角原位 ＋ 輸入框在左側留防誤觸間距 */
 @media (max-width: 768px) {
   .milton-ai-widget {
     bottom: 20px !important;
@@ -1180,6 +1485,10 @@ async function handleSendMessage() {
   }
 
   .ai-launcher-btn {
+    position: fixed !important;
+    bottom: 20px !important;
+    right: 16px !important;
+    z-index: 2504 !important;
     width: 50px !important;
     height: 50px !important;
     padding: 0 !important;
@@ -1191,19 +1500,95 @@ async function handleSendMessage() {
     display: none !important;
   }
 
-  .launcher-icon {
-    font-size: 1.3rem !important;
-    line-height: 1 !important;
+  .chat-mobile-backdrop {
+    display: none !important;
+  }
+
+  /* 手機版聊天室開啟及關閉退場動畫期間，暫時隱藏外層深藍色漸層托底條，避免退場縮放時閃出深藍橫條 */
+  .designer-layout.mobile-app-shell:has(.milton-chat-card) {
+    background: #f8fafc !important;
+  }
+
+  /* 手機版聊天室全螢幕開啟時，隱藏背後導覽列與分頁，徹底杜絕滑動時閃出背景元素 */
+  .designer-layout.chat-fullscreen-active .navbar,
+  .designer-layout.chat-fullscreen-active .main-scroller-container,
+  .designer-layout.chat-fullscreen-active .scroll-nav-group {
+    visibility: hidden !important;
+    pointer-events: none !important;
   }
 
   .milton-chat-card {
-    width: 290px !important;
-    max-width: calc(100vw - 32px) !important;
-    height: 380px !important;
-    max-height: 52vh !important;
-    margin-bottom: 10px !important;
-    border-radius: 16px !important;
-    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.22) !important;
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2502 !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overscroll-behavior: none !important;
+    touch-action: none !important;
+    transform-origin: calc(100vw - 41px) calc(100dvh - 45px) !important;
+  }
+
+  .chat-header {
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px !important;
+    touch-action: none !important;
+  }
+
+  .chat-messages-container {
+    overscroll-behavior: none !important;
+    touch-action: pan-y !important;
+    padding-bottom: calc(16px + var(--mobile-kb-height, 0px)) !important;
+  }
+
+  /* 手機版統一使用右下角原位 ✕ 按鈕，隱藏標題列重複的 ✕ 與手把 */
+  .sheet-drag-handle,
+  .chat-close-btn {
+    display: none !important;
+  }
+
+  /* 輸入區底部與右下角 50px 關閉按鈕（bottom: 20px, right: 16px）水平對齊，右側留 78px（含 12px 防誤觸間距） */
+  .chat-input-area {
+    position: relative;
+    z-index: 2;
+    padding: 12px 78px 20px 14px !important;
+    background: #ffffff !important;
+    transform: translate3d(0, calc(var(--mobile-kb-height, 0px) * -1), 0);
+    will-change: transform;
+  }
+
+  /* 鍵盤彈起時（鍵盤蓋住底部關閉鈕），輸入框自動橫向展開吃滿安全寬度 */
+  .milton-chat-card.is-keyboard-open .chat-input-area {
+    padding: 10px 14px !important;
+  }
+
+  .chat-input-pill {
+    min-height: 50px !important;
+    padding: 4px 6px 4px 16px !important;
+    box-sizing: border-box !important;
+    touch-action: manipulation !important;
+  }
+
+  .chat-input-pill input {
+    height: 38px !important;
+    font-size: 16px !important; /* 防止 iOS Safari 聚焦輸入框時自動放大視窗 */
+  }
+
+  .chat-send-btn {
+    flex: 0 0 38px !important;
+    width: 38px !important;
+    height: 38px !important;
+  }
+
+  .chat-slide-enter-from,
+  .chat-slide-leave-to {
+    opacity: 0;
+    transform: scale(0.97) !important;
   }
 }
 </style>
@@ -1213,5 +1598,20 @@ async function handleSendMessage() {
 html {
   overflow-y: scroll;
   scrollbar-gutter: stable;
+  overscroll-behavior-y: none;
+}
+
+body {
+  overscroll-behavior-y: none;
+}
+
+html.ios-chat-lock,
+body.ios-chat-lock {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
 }
 </style>
