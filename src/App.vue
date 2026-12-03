@@ -503,12 +503,21 @@ async function handleSendMessage() {
   scrollToBottom()
 
   try {
+    // 排除一開始的系統預設歡迎詞與剛剛推入的最新這句提問，擷取最近 6 則真實對話紀錄作為上下文
+    const recentHistory = messages.value
+      .slice(1, -1)
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.content }))
+
     const res = await fetch('https://milton-rag-api-us.onrender.com/api/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ message: query })
+      body: JSON.stringify({
+        message: query,
+        history: recentHistory
+      })
     })
 
     if (!res.ok) {
