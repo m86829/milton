@@ -321,7 +321,7 @@ onMounted(() => {
   })
 
   // 背景喚醒 Render 伺服器
-  fetch('https://milton-rag-api.onrender.com/').catch(() => {})
+  fetch('https://milton-rag-api-us.onrender.com/').catch(() => {})
 })
 
 onUnmounted(() => { 
@@ -452,7 +452,7 @@ function toggleChat() {
 
     if (!hasPrewarmed) {
       hasPrewarmed = true
-      fetch('https://milton-rag-api.onrender.com/').catch(() => {})
+      fetch('https://milton-rag-api-us.onrender.com/').catch(() => {})
     }
   } else {
     mobileKeyboardHeight.value = 0
@@ -503,7 +503,7 @@ async function handleSendMessage() {
   scrollToBottom()
 
   try {
-    const res = await fetch('https://milton-rag-api.onrender.com/api/chat', {
+    const res = await fetch('https://milton-rag-api-us.onrender.com/api/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
