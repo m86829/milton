@@ -1,0 +1,33 @@
+{
+  "id": "42b3eb21-f1cc-80d3-a626-d33f1ed11c7d",
+  "title": "目前ChromaDB 向量快取維運機制",
+  "subtitle": "",
+  "category": "隨筆",
+  "date": "2026-12-03",
+  "status": "完成",
+  "color": "#4D7C0F",
+  "toc": [
+    {
+      "id": "1-系統核心設計-雙軌混合檢索架構-hybrid-context",
+      "text": "1. 系統核心設計：雙軌混合檢索架構（Hybrid Context）",
+      "level": 2
+    },
+    {
+      "id": "2-完整資料流與運作生命週期",
+      "text": "2. 完整資料流與運作生命週期",
+      "level": 2
+    },
+    {
+      "id": "3-本機重建-chroma_db-向量快取標準作業程序-sop",
+      "text": "3. 本機重建 chroma_db 向量快取標準作業程序（SOP）",
+      "level": 2
+    },
+    {
+      "id": "4-安全與防呆機制",
+      "text": "4. 安全與防呆機制",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<h2 id=\"1-系統核心設計-雙軌混合檢索架構-hybrid-context\" class=\"article-h2\">1. 系統核心設計：雙軌混合檢索架構（Hybrid Context）</h2><p>為了兼顧「雲端免費層的冷啟動秒開機速度」與「Notion 讀書心得／技術文章持續擴充的即時性」，後端採用<strong>本地持久化向量快取 + 動態全文與總目錄兜底</strong>的雙軌架構：</p>\n<ol>\n<li><strong>軌道 A：本地持久化向量庫（</strong><code><strong>backend/chroma_db</strong></code><strong>）</strong></li>\n</ol>\n<ul>\n<li><strong>用途</strong>：負責高精準度的語意相似度檢索（Semantic Search），每次提問抓出最相關的前 10 個切塊（<code>k=10</code>）。</li>\n<li><strong>優勢</strong>：預先在本機計算好向量並隨程式碼推送至 GitHub，Render 雲端開機時直接從硬碟秒讀快取（<strong>0 次呼叫 Google Embedding API</strong>），徹底避免雲端重啟逾時或觸發 API 限流。</li>\n</ul>\n<ol>\n<li><strong>軌道 B：動態彙整總目錄與全文兜底（</strong><code><strong>full_knowledge_text</strong></code><strong>）</strong></li>\n</ol>\n<ul>\n<li><strong>用途</strong>：每次後端啟動時，即時讀取 <code>milton_knowledge.md</code>、<code>projects.json</code> 與所有 Notion 文章 JSON，並自動彙整出一份「已發布文章與讀書心得完整總目錄」置於知識庫頂部。</li>\n<li><strong>優勢</strong>：當 GitHub Actions 自動從 Notion 同步新文章並觸發 Render 重新部署時，即使尚未手動重建 <code>chroma_db</code>，AI 依然能透過自動更新的總目錄與全文內容，100% 掌握最新看過的書單與技術文章，不遺漏任何一篇。</li>\n</ul>\n<h2 id=\"2-完整資料流與運作生命週期\" class=\"article-h2\">2. 完整資料流與運作生命週期</h2><h3>階段一：日常內容更新（全自動，無需人工介入）</h3><ol>\n<li>在 Notion 撰寫或修改文章、讀書心得、作品集。</li>\n<li>GitHub Actions 排程（或手動觸發）執行 <code>sync-notion.ts</code>，將最新內容轉換為 <code>posts-index.json</code> 與單篇文章純文本 JSON 推送至 GitHub。</li>\n<li>Render 偵測到 GitHub 更新並自動重新部署後端：</li>\n</ol>\n<ul>\n<li>偵測到 <code>backend/chroma_db</code> 存在 → <strong>秒速載入既有向量索引</strong>。</li>\n<li>重新讀取最新 JSON 檔案 → <strong>即時更新「文章與讀書心得總目錄」與 </strong><code><strong>full_knowledge_text</strong></code>。</li>\n</ul>\n<h3>階段二：訪客提問問答（<code>/api/chat</code> 執行流程）</h3><ol>\n<li>接收前端提問（經 <code>slowapi</code> 限流與字數檢查）。</li>\n<li><strong>精準檢索</strong>：查詢 <code>chroma_db</code> 撈出語意最相關的 10 段重點細節（<code>k=10</code>）。</li>\n<li><strong>全局對照</strong>：將檢索片段與「自動彙整總目錄＋完整知識庫」合併注入 System Prompt。</li>\n<li><strong>模型生成</strong>：依序透過設定好的 <code>candidate_models</code> 生成繁體中文回覆並回傳前端渲染。</li>\n</ol>\n<h2 id=\"3-本機重建-chroma_db-向量快取標準作業程序-sop\" class=\"article-h2\">3. 本機重建 <code>chroma_db</code> 向量快取標準作業程序（SOP）</h2><ul>\n<li><strong>執行時機</strong>：平常新增文章<strong>不需</strong>執行；僅在「累積新增約 10～20 篇以上文章」或「大幅修改 <code>milton_knowledge.md</code> 核心結構」時執行一次即可。</li>\n<li><strong>防限流參數設定</strong>：切片大小 <code>chunk_size=1200</code>（重疊 <code>150</code>），分批寫入設為 <code>batch_size=5</code>、每批間隔 <code>15</code> 秒（將速率控制在每分鐘 20,000 Tokens 以內，避開 Google 免費層 30,000 TPM 上限），異常重試冷卻 <code>60</code> 秒。</li>\n</ul>\n<h3>操作步驟</h3><ol>\n<li><strong>停止後端並刪除舊快取</strong>：</li>\n</ol>\n<ul>\n<li>確認終端機未執行 <code>uvicorn</code>（避免 <code>chroma.sqlite3</code> 檔案被鎖定報錯 <code>EBUSY</code>）。</li>\n<li>刪除 <code>backend/chroma_db</code> 整個資料夾。</li>\n</ul>\n<ol>\n<li><strong>啟動本機後端觸發重建</strong>：PowerShell</li>\n</ol>\n<pre><code class=\"language-plain\">cd D:\\Projects\\milton\\backend\n.\\venv\\Scripts\\Activate.ps1\nuvicorn main:app --reload\n</code></pre>\n<ul>\n<li>等待終端機以每批 5 筆的速度跑完所有向量進度（約 4～5 分鐘），直到出現 <code>💾 向量庫已成功持久化至本地磁碟！</code> 與 <code>✅ RAG 知識庫完全就緒！</code> 後，按 <code>Ctrl + C</code> 停止伺服器。</li>\n</ul>\n<ol>\n<li><strong>推送新版快取至 GitHub</strong>：PowerShell</li>\n</ol>\n<pre><code class=\"language-plain\">cd D:\\Projects\\milton\ngit add .\ngit commit -m &quot;chore: rebuild chroma_db vector cache&quot;\ngit push origin main\n</code></pre>\n<h2 id=\"4-安全與防呆機制\" class=\"article-h2\">4. 安全與防呆機制</h2><ul>\n<li><code><strong>.gitignore</strong></code><strong> 防呆</strong>：已排除 <code>.env</code>、<code>backend/.env</code> 與 <code>venv/</code>、<code>.venv/</code>、<code><strong>pycache</strong>/</code>，確保金鑰與數百 MB Python 套件不會誤傳至 GitHub，同時允許 <code>backend/chroma_db</code> 隨儲存庫部署。</li>\n<li><strong>API 防護</strong>：後端實作單一 IP 每分鐘請求次數限制（Rate Limiting）與系統提示詞防越獄（Prompt Injection）隔離規則。</li>\n</ul>\n",
+  "plainText": "1. 系統核心設計：雙軌混合檢索架構（Hybrid Context） 為了兼顧「雲端免費層的冷啟動秒開機速度」與「Notion 讀書心得／技術文章持續擴充的即時性」，後端採用 本地持久化向量快取 + 動態全文與總目錄兜底 的雙軌架構： 軌道 A：本地持久化向量庫（ backend/chroma_db ） 用途 ：負責高精準度的語意相似度檢索（Semantic Search），每次提問抓出最相關的前 10 個切塊（ k=10 ）。 優勢 ：預先在本機計算好向量並隨程式碼推送至 GitHub，Render 雲端開機時直接從硬碟秒讀快取（ 0 次呼叫 Google Embedding API ），徹底避免雲端重啟逾時或觸發 API 限流。 軌道 B：動態彙整總目錄與全文兜底（ full_knowledge_text ） 用途 ：每次後端啟動時，即時讀取 milton_knowledge.md 、 projects.json 與所有 Notion 文章 JSON，並自動彙整出一份「已發布文章與讀書心得完整總目錄」置於知識庫頂部。 優勢 ：當 GitHub Actions 自動從 Notion 同步新文章並觸發 Render 重新部署時，即使尚未手動重建 chroma_db ，AI 依然能透過自動更新的總目錄與全文內容，100% 掌握最新看過的書單與技術文章，不遺漏任何一篇。 2. 完整資料流與運作生命週期 階段一：日常內容更新（全自動，無需人工介入） 在 Notion 撰寫或修改文章、讀書心得、作品集。 GitHub Actions 排程（或手動觸發）執行 sync-notion.ts ，將最新內容轉換為 posts-index.json 與單篇文章純文本 JSON 推送至 GitHub。 Render 偵測到 GitHub 更新並自動重新部署後端： 偵測到 backend/chroma_db 存在 → 秒速載入既有向量索引 。 重新讀取最新 JSON 檔案 → 即時更新「文章與讀書心得總目錄」與 full_knowledge_text 。 階段二：訪客提問問答（ /api/chat 執行流程） 接收前端提問（經 slowapi 限流與字數檢查）。 精準檢索 ：查詢 chroma_db 撈出語意最相關的 10 段重點細節（ k=10 ）。 全局對照 ：將檢索片段與「自動彙整總目錄＋完整知識庫」合併注入 System Prompt。 模型生成 ：依序透過設定好的 candidate_models 生成繁體中文回覆並回傳前端渲染。 3. 本機重建 chroma_db 向量快取標準作業程序（SOP） 執行時機 ：平常新增文章 不需 執行；僅在「累積新增約 10～20 篇以上文章」或「大幅修改 milton_knowledge.md 核心結構」時執行一次即可。 防限流參數設定 ：切片大小 chunk_size=1200 （重疊 150 ），分批寫入設為 batch_size=5 、每批間隔 15 秒（將速率控制在每分鐘 20,000 Tokens 以內，避開 Google 免費層 30,000 TPM 上限），異常重試冷卻 60 秒。 操作步驟 停止後端並刪除舊快取 ： 確認終端機未執行 uvicorn （避免 chroma.sqlite3 檔案被鎖定報錯 EBUSY ）。 刪除 backend/chroma_db 整個資料夾。 啟動本機後端觸發重建 ：PowerShell cd D:\\Projects\\milton\\backend .\\venv\\Scripts\\Activate.ps1 uvicorn main:app --reload 等待終端機以每批 5 筆的速度跑完所有向量進度（約 4～5 分鐘），直到出現 💾 向量庫已成功持久化至本地磁碟！ 與 ✅ RAG 知識庫完全就緒！ 後，按 Ctrl + C 停止伺服器。 推送新版快取至 GitHub ：PowerShell cd D:\\Projects\\milton git add . git commit -m \"chore: rebuild chroma_db vector cache\" git push origin main 4. 安全與防呆機制 .gitignore 防呆 ：已排除 .env 、 backend/.env 與 venv/ 、 .venv/ 、 pycache / ，確保金鑰與數百 MB Python 套件不會誤傳至 GitHub，同時允許 backend/chroma_db 隨儲存庫部署。 API 防護 ：後端實作單一 IP 每分鐘請求次數限制（Rate Limiting）與系統提示詞防越獄（Prompt Injection）隔離規則。"
+}

@@ -1,0 +1,33 @@
+{
+  "id": "42b3eb21-f1cc-808e-98e7-e23891392171",
+  "title": "修復個人網站 AI 助理連線異常",
+  "subtitle": "",
+  "category": "個人網站",
+  "date": "2026-12-03",
+  "status": "完成",
+  "color": "#15803D",
+  "toc": [
+    {
+      "id": "問題現象",
+      "text": "問題現象",
+      "level": 2
+    },
+    {
+      "id": "根因分析",
+      "text": "根因分析",
+      "level": 2
+    },
+    {
+      "id": "解決方案與執行步驟",
+      "text": "解決方案與執行步驟",
+      "level": 2
+    },
+    {
+      "id": "經驗總結",
+      "text": "經驗總結",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<h2 id=\"問題現象\" class=\"article-h2\">問題現象</h2><ul>\n<li>前端網頁（<code>milton-hsu.pages.dev</code>）的 AI 助理無法正常回答問題，畫面顯示「目前與雲端 AI 助理連線逾時或失敗」。</li>\n<li>透過 Chrome DevTools 檢查網路請求，發現呼叫後端 <code>/api/chat</code> 時在約 190ms 內直接回傳 <code>500 Internal Server Error</code>。</li>\n</ul>\n<h2 id=\"根因分析\" class=\"article-h2\">根因分析</h2><ul>\n<li>檢視 Render 後端日誌與 Google AI Studio 用量面板，排除 API 額度超標（無 <code>429</code> 錯誤）與冷啟動逾時。</li>\n<li>實際錯誤訊息為 Google Gemini API 回傳的 <code>400 FAILED_PRECONDITION: User location is not supported for the API use</code>。</li>\n<li>由於原本的後端服務（<code>milton-rag-api</code>）部署在 Render 新加坡機房，免費方案的共享出口 IP 區段被 Google 地理定位資料庫判定為不支援地區，導致 <code>embedding</code> 向量轉換請求遭到官方直接拒絕（即使重新部署更換新加坡節點 IP 仍受限）。</li>\n</ul>\n<h2 id=\"解決方案與執行步驟\" class=\"article-h2\">解決方案與執行步驟</h2><ol>\n<li><strong>新建美國西岸後端服務</strong></li>\n</ol>\n<ul>\n<li>在 Render 建立新的 Web Service（命名為 <code>milton-rag-api-us</code>），將機房區域（Region）從 <code>Singapore</code> 改選為 <code>Oregon (US West)</code>，徹底避開 IP 地區封鎖。</li>\n<li>沿用原有的 Python 環境與Monorepo 設定（Root Directory 設為 <code>backend/</code>，建置指令 <code>pip install -r requirements.txt</code>，啟動指令 <code>uvicorn main:app --host 0.0.0.0 --port $PORT</code>），並補齊 <code>GEMINI_API_KEY</code> 環境變數。</li>\n</ul>\n<ol>\n<li><strong>驗證新節點健康狀態</strong></li>\n</ol>\n<ul>\n<li>確認新服務成功部署上線，直接訪問 <code><a href=\"https://milton-rag-api-us.onrender.com\">https://milton-rag-api-us.onrender.com</a></code> 取得 <code>{\"status\":\"online\",\"service\":\"Milton Portfolio RAG API\"}</code> 回應。</li>\n</ul>\n<ol>\n<li><strong>切換前端 API 連線位址並清理舊服務</strong></li>\n</ol>\n<ul>\n<li>將前端專案內的後端 API 網址全數替換為 <code><a href=\"https://milton-rag-api-us.onrender.com\">https://milton-rag-api-us.onrender.com</a></code> 並推送至 GitHub 觸發 Cloudflare Pages 自動部署。</li>\n<li>實測網頁 AI 助理恢復正常問答後，刪除原本新加坡機房的舊實例（<code>milton-rag-api</code>）。</li>\n</ul>\n<h2 id=\"經驗總結\" class=\"article-h2\">經驗總結</h2><ul>\n<li>使用免費雲端平台（如 Render）串接具備嚴格地區限制的 AI API（如 Google Gemini）時，亞洲共享節點容易發生出口 IP 歸屬地誤判；優先選擇美國西岸（Oregon）機房可確保最高的 API 相容性與穩定度。</li>\n</ul>\n",
+  "plainText": "問題現象 前端網頁（ milton-hsu.pages.dev ）的 AI 助理無法正常回答問題，畫面顯示「目前與雲端 AI 助理連線逾時或失敗」。 透過 Chrome DevTools 檢查網路請求，發現呼叫後端 /api/chat 時在約 190ms 內直接回傳 500 Internal Server Error 。 根因分析 檢視 Render 後端日誌與 Google AI Studio 用量面板，排除 API 額度超標（無 429 錯誤）與冷啟動逾時。 實際錯誤訊息為 Google Gemini API 回傳的 400 FAILED_PRECONDITION: User location is not supported for the API use 。 由於原本的後端服務（ milton-rag-api ）部署在 Render 新加坡機房，免費方案的共享出口 IP 區段被 Google 地理定位資料庫判定為不支援地區，導致 embedding 向量轉換請求遭到官方直接拒絕（即使重新部署更換新加坡節點 IP 仍受限）。 解決方案與執行步驟 新建美國西岸後端服務 在 Render 建立新的 Web Service（命名為 milton-rag-api-us ），將機房區域（Region）從 Singapore 改選為 Oregon (US West) ，徹底避開 IP 地區封鎖。 沿用原有的 Python 環境與Monorepo 設定（Root Directory 設為 backend/ ，建置指令 pip install -r requirements.txt ，啟動指令 uvicorn main:app --host 0.0.0.0 --port $PORT ），並補齊 GEMINI_API_KEY 環境變數。 驗證新節點健康狀態 確認新服務成功部署上線，直接訪問 https://milton-rag-api-us.onrender.com 取得 {\"status\":\"online\",\"service\":\"Milton Portfolio RAG API\"} 回應。 切換前端 API 連線位址並清理舊服務 將前端專案內的後端 API 網址全數替換為 https://milton-rag-api-us.onrender.com 並推送至 GitHub 觸發 Cloudflare Pages 自動部署。 實測網頁 AI 助理恢復正常問答後，刪除原本新加坡機房的舊實例（ milton-rag-api ）。 經驗總結 使用免費雲端平台（如 Render）串接具備嚴格地區限制的 AI API（如 Google Gemini）時，亞洲共享節點容易發生出口 IP 歸屬地誤判；優先選擇美國西岸（Oregon）機房可確保最高的 API 相容性與穩定度。"
+}

@@ -1,5 +1,23 @@
 [
   {
+    "id": "42b3eb21-f1cc-80d3-a626-d33f1ed11c7d",
+    "title": "目前ChromaDB 向量快取維運機制",
+    "subtitle": "",
+    "category": "隨筆",
+    "date": "2026-12-03",
+    "status": "完成",
+    "color": "#4D7C0F"
+  },
+  {
+    "id": "42b3eb21-f1cc-808e-98e7-e23891392171",
+    "title": "修復個人網站 AI 助理連線異常",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-03",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
     "id": "42a3eb21-f1cc-8084-81b0-d000f7b6106d",
     "title": "優化AI 助理手機版聊天室",
     "subtitle": "",
