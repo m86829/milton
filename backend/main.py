@@ -55,6 +55,7 @@ def init_rag_system():
             with open(posts_index_path, "r", encoding="utf-8") as f:
                 posts_index = json.load(f)
                 loaded_count = 0
+                catalog_lines = []
                 for meta in posts_index:
                     post_id = meta.get("id", "")
                     detail_file = os.path.join(posts_detail_dir, f"{post_id}.json")
@@ -62,14 +63,19 @@ def init_rag_system():
                         with open(detail_file, "r", encoding="utf-8") as df:
                             post_detail = json.load(df)
                             title = post_detail.get("title", "")
+                            subtitle = post_detail.get("subtitle", "")
                             category = post_detail.get("category", "")
                             date = post_detail.get("date", "")
                             # 優先讀取去除 HTML 標籤的乾淨 plainText
                             content = post_detail.get("plainText") or post_detail.get("htmlContent", "")
-                            doc_text = f"【Notion部落格文章】\n標題: {title}\n分類: {category}\n日期: {date}\n內容:\n{content}"
-                            all_documents.append(Document(page_content=doc_text, metadata={"source": "notion_post", "title": title}))
+                            doc_text = f"【Notion部落格文章｜分類：{category}｜標題：{title}】\n日期: {date}\n副標題: {subtitle}\n內容:\n{content}"
+                            all_documents.append(Document(page_content=doc_text, metadata={"source": "notion_post", "category": category, "title": title}))
+                            catalog_lines.append(f"- [{category}] {title} ({date}){'：' + subtitle if subtitle else ''}")
                             loaded_count += 1
-            print(f"✅ 已成功載入 Notion 最新文章共 {loaded_count} 篇（純淨文本模式）！")
+                if catalog_lines:
+                    catalog_doc = "【Milton 已發布文章與讀書心得完整總目錄（共 " + str(loaded_count) + " 篇）】\n" + "\n".join(catalog_lines)
+                    all_documents.insert(1, Document(page_content=catalog_doc, metadata={"source": "notion_catalog"}))
+            print(f"✅ 已成功載入 Notion 最新文章共 {loaded_count} 篇（含自動彙整總目錄）！")
         except Exception as e:
             print(f"⚠️ 載入 Notion 文章失敗: {e}")
 
@@ -123,7 +129,7 @@ def init_rag_system():
             collection_name="milton_portfolio_knowledge"
         )
 
-        batch_size = 10
+        batch_size = 5
         for i in range(0, total_docs, batch_size):
             batch = split_docs[i:i + batch_size]
             retry_count = 0
@@ -131,11 +137,14 @@ def init_rag_system():
                 try:
                     vectorstore.add_documents(batch)
                     print(f"  ⚡ 向量進度: {min(i + batch_size, total_docs)}/{total_docs}")
-                    time.sleep(0.5)
+                    # 控制速率在每分鐘 20,000 Tokens 以內，避開 Google 免費層 30,000 TPM 限制
+                    if i + batch_size < total_docs:
+                        time.sleep(15)
                     break
                 except Exception as e:
                     retry_count += 1
-                    time.sleep(5 * retry_count)
+                    print(f"  ⏳ 觸發速率限制，等待 60 秒後進行第 {retry_count} 次重試...")
+                    time.sleep(60)
                     if retry_count == 3:
                         print(f"⚠️ 略過部分批次: {e}")
 
@@ -143,7 +152,7 @@ def init_rag_system():
         vectorstore.persist()
         print("💾 向量庫已成功持久化至本地磁碟！")
 
-    retriever = vectorstore.as_retriever(search_kwargs={"k": 5})
+    retriever = vectorstore.as_retriever(search_kwargs={"k": 10})
     client = genai.Client(api_key=api_key)
     print("✅ RAG 知識庫完全就緒！")
 

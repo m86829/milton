@@ -45,3 +45,12 @@ dist-ssr
 
 # 4. 快取與大檔（若不需要上傳 PDF 與生成圖片，建議忽略；若想將 previews 一起部署則可保留）
 # public/projects/*.pdf
+
+
+# 5. Python 虛擬環境防呆（避免誤傳幾百 MB 套件至 GitHub）
+venv/
+.venv/
+backend/venv/
+backend/.venv/
+__pycache__/
+*.pyc
