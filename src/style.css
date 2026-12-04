@@ -9,8 +9,9 @@
 }
 
 html {
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow-y: scroll;
+  overflow-x: clip;
+  scrollbar-gutter: stable;
   /* 🌟 全域防爆：防止中英連續字元、括號等不折行撐爆視窗 */
   overflow-wrap: break-word;
   word-break: break-word;
@@ -21,7 +22,7 @@ body {
   margin: 0;
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
   background-color: var(--bg-page);
   color: var(--text-primary);
   font-family: var(--font-main);
