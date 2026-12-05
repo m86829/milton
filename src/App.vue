@@ -431,10 +431,45 @@ function handleChatInputFocus() {
   scrollToBottom()
 }
 
-// 2. 阻擋標題列與輸入區的手指拖動穿透，防止拉出底層空白
+// 2. 阻擋標題列與輸入區的手指拖動穿透，但放行快捷提問膠囊列的左右滑動
 function preventOuterTouchMove(e: TouchEvent) {
   if (window.innerWidth <= 768) {
+    const target = e.target as HTMLElement | null
+    if (target?.closest('.quick-prompts-row')) return
     e.preventDefault()
+  }
+}
+
+const quickPromptsRef = ref<HTMLElement | null>(null)
+const canScrollPromptsLeft = ref(false)
+const canScrollPromptsRight = ref(true)
+
+function updateQuickPromptsScrollState() {
+  const el = quickPromptsRef.value
+  if (!el) return
+  canScrollPromptsLeft.value = el.scrollLeft > 4
+  canScrollPromptsRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+}
+
+function scrollQuickPrompts(direction: 'left' | 'right') {
+  const el = quickPromptsRef.value
+  if (!el) return
+  const step = Math.max(180, el.clientWidth * 0.65)
+  el.scrollBy({
+    left: direction === 'right' ? step : -step,
+    behavior: 'smooth'
+  })
+}
+
+function handleQuickPromptsWheel(e: WheelEvent) {
+  const el = quickPromptsRef.value
+  if (!el) return
+  // 滑鼠滾輪下滾 (deltaY > 0) 往右移、上滾 (deltaY < 0) 往左移
+  const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+  if (delta !== 0) {
+    e.preventDefault()
+    el.scrollLeft += delta
+    updateQuickPromptsScrollState()
   }
 }
 
@@ -782,17 +817,46 @@ async function handleSendMessage(fromQuickChip = false) {
           </div>
 
           <div class="chat-input-area" @touchmove="preventOuterTouchMove">
-            <!-- 常駐置底於輸入框正上方的 20 題橫向滑動提問膠囊 -->
-            <div class="quick-prompts-row">
+            <!-- 常駐置底於輸入框正上方的 20 題橫向滑動提問膠囊（桌機滾輪下滾往右＋左右箭頭，手機手指左右滑） -->
+            <div
+              class="quick-prompts-wrapper"
+              @wheel="handleQuickPromptsWheel"
+            >
               <button
-                v-for="prompt in quickPrompts"
-                :key="prompt"
+                v-show="canScrollPromptsLeft"
                 type="button"
-                class="quick-prompt-chip"
-                :disabled="isLoading"
-                @click="sendQuickPrompt(prompt)"
+                class="prompts-nav-arrow left"
+                aria-label="向左滑動問題"
+                @click="scrollQuickPrompts('left')"
               >
-                {{ prompt }}
+                ‹
+              </button>
+
+              <div
+                ref="quickPromptsRef"
+                class="quick-prompts-row"
+                @scroll.passive="updateQuickPromptsScrollState"
+              >
+                <button
+                  v-for="prompt in quickPrompts"
+                  :key="prompt"
+                  type="button"
+                  class="quick-prompt-chip"
+                  :disabled="isLoading"
+                  @click="sendQuickPrompt(prompt)"
+                >
+                  {{ prompt }}
+                </button>
+              </div>
+
+              <button
+                v-show="canScrollPromptsRight"
+                type="button"
+                class="prompts-nav-arrow right"
+                aria-label="向右滑動問題"
+                @click="scrollQuickPrompts('right')"
+              >
+                ›
               </button>
             </div>
 
@@ -1318,22 +1382,76 @@ async function handleSendMessage(fromQuickChip = false) {
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
-/* 常駐快捷提問膠囊列（單行橫向左右滑動，不佔用垂直聊天空間） */
+/* 常駐快捷提問膠囊外層與單行橫向滑動列 */
+.quick-prompts-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
 .quick-prompts-row {
   display: flex;
   flex-wrap: nowrap;
   gap: 8px;
-  margin-bottom: 10px;
+  width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-x;
+  touch-action: pan-x !important;
   scrollbar-width: none;
   padding-bottom: 2px;
 }
 
 .quick-prompts-row::-webkit-scrollbar {
   display: none;
+}
+
+.prompts-nav-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.96);
+  color: #123247;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.prompts-nav-arrow:hover {
+  background: #123247;
+  color: #ffffff;
+  border-color: #123247;
+}
+
+.prompts-nav-arrow.left {
+  left: -4px;
+}
+
+.prompts-nav-arrow.right {
+  right: -4px;
+}
+
+@media (max-width: 768px) {
+  .quick-prompts-wrapper,
+  .quick-prompts-row {
+    touch-action: pan-x !important;
+  }
+
+  .prompts-nav-arrow {
+    display: none !important;
+  }
 }
 
 .quick-prompt-chip {
