@@ -174,7 +174,7 @@ select {
   background-image: image-set(url('/images/banner-beach.avif') type('image/avif'),
       url('/images/banner-beach.jpg') type('image/jpeg'));
   background-size: cover;
-  background-position: center;
+  background-position: center 44%;
   position: relative;
   display: flex;
   align-items: center;

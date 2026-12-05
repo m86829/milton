@@ -461,8 +461,8 @@ onUnmounted(() => {
 }
 
 .section-desc {
-  color: #1e293b;
-  font-size: 1.35rem;
+  color: #123247;
+  font-size: 2.4rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1.7;
@@ -737,7 +737,7 @@ onUnmounted(() => {
   }
 
   .section-desc {
-    font-size: 1.05rem !important;
+    font-size: 1.2rem !important;
     padding: 0 0.5rem;
   }
 

@@ -137,12 +137,6 @@
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
   display: flex;
   flex-direction: column;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.solution-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
 }
 
 .card-num {
@@ -283,6 +277,11 @@
   transform: translateY(-2px);
 }
 
+.contact-card:hover .card-details h3,
+.contact-card:hover .card-icon {
+  color: #ffffff;
+}
+
 .contact-card:hover .card-details p {
   color: #e2e8f0;
 }
@@ -294,7 +293,9 @@
 .card-details h3 {
   font-size: 0.95rem;
   font-weight: 700;
+  color: #0f172a;
   margin: 0;
+  transition: color 0.2s ease;
 }
 
 .card-details p {

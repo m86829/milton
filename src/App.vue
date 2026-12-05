@@ -344,7 +344,28 @@ const isSlowWakeup = ref(false)
 const chatMessagesRef = ref<HTMLElement | null>(null)
 let slowWakeupTimer: ReturnType<typeof setTimeout> | null = null
 
-const quickPrompts = ['專長', '人格特質', '最近讀過的書']
+const quickPrompts = [
+  '專長',
+  '人格特質',
+  '最近讀過的書',
+  '為什麼自己做網站？',
+  '怎麼形容自己的工作風格？',
+  '這個網站解決了什麼痛點？',
+  '你最自豪的作品是哪一個？',
+  '簡報與報告重構怎麼做？',
+  '如何把工作變成自動化？',
+  '能提供什麼合作服務？',
+  '這個網站用了哪些技術？',
+  '為什麼能做到零伺服器月費？',
+  'AI 助理的知識庫怎麼做的？',
+  '你怎麼跟 AI 協作開發？',
+  '遇過最難解的 Bug 是什麼？',
+  '最近關注哪些趨勢？',
+  '《納瓦爾寶典》帶來什麼啟發？',
+  '《當下的力量》如何應用在工作？',
+  '過去經歷如何連結未來職位？',
+  '怎麼聯絡 Milton？'
+]
 
 const messages = ref<ChatMessage[]>([
   {
@@ -482,10 +503,10 @@ async function scrollToBottom() {
 function sendQuickPrompt(promptText: string) {
   if (isLoading.value) return
   inputMessage.value = promptText
-  handleSendMessage()
+  handleSendMessage(true)
 }
 
-async function handleSendMessage() {
+async function handleSendMessage(fromQuickChip = false) {
   const query = inputMessage.value.trim()
   if (!query || isLoading.value) return
 
@@ -538,7 +559,13 @@ async function handleSendMessage() {
     if (slowWakeupTimer) clearTimeout(slowWakeupTimer)
     isSlowWakeup.value = false
     isLoading.value = false
-    scrollToBottom()
+    await scrollToBottom()
+
+    // 桌機版一律自動聚焦；手機版若是手動打字送出也自動聚焦，點快捷膠囊則不強迫彈出鍵盤擋畫面
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth > 768
+    if (isDesktop || !fromQuickChip) {
+      chatInputRef.value?.focus({ preventScroll: true })
+    }
   }
 }
 </script>
@@ -755,13 +782,14 @@ async function handleSendMessage() {
           </div>
 
           <div class="chat-input-area" @touchmove="preventOuterTouchMove">
-            <!-- 置底於輸入框正上方的 3 個快捷提問膠囊 -->
-            <div v-if="messages.length === 1 && !isLoading" class="quick-prompts-row">
+            <!-- 常駐置底於輸入框正上方的 20 題橫向滑動提問膠囊 -->
+            <div class="quick-prompts-row">
               <button
                 v-for="prompt in quickPrompts"
                 :key="prompt"
                 type="button"
                 class="quick-prompt-chip"
+                :disabled="isLoading"
                 @click="sendQuickPrompt(prompt)"
               >
                 {{ prompt }}
@@ -777,13 +805,13 @@ async function handleSendMessage() {
                 :disabled="isLoading"
                 @focus="handleChatInputFocus"
                 @blur="updateMobileChatViewport"
-                @keyup.enter="handleSendMessage"
+                @keyup.enter="handleSendMessage(false)"
               />
               <button 
                 class="chat-send-btn" 
                 :disabled="isLoading || !inputMessage.trim()" 
                 aria-label="發送訊息"
-                @click="handleSendMessage"
+                @click="handleSendMessage(false)"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <line x1="12" y1="19" x2="12" y2="5"></line>
@@ -1290,15 +1318,27 @@ async function handleSendMessage() {
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
-/* 快捷提問膠囊列（置底於輸入框正上方） */
+/* 常駐快捷提問膠囊列（單行橫向左右滑動，不佔用垂直聊天空間） */
 .quick-prompts-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   margin-bottom: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.quick-prompts-row::-webkit-scrollbar {
+  display: none;
 }
 
 .quick-prompt-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   color: #123247;
@@ -1309,6 +1349,11 @@ async function handleSendMessage() {
   cursor: pointer;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.quick-prompt-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .quick-prompt-chip:hover {
