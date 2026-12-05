@@ -1,5 +1,14 @@
 [
   {
+    "id": "42d3eb21-f1cc-80f5-ae7b-c12c339d1246",
+    "title": "優化精選專案UI",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-05",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
     "id": "42b3eb21-f1cc-80d3-a626-d33f1ed11c7d",
     "title": "目前ChromaDB 向量快取維運機制",
     "subtitle": "",

@@ -1,0 +1,23 @@
+{
+  "id": "42d3eb21-f1cc-80f5-ae7b-c12c339d1246",
+  "title": "優化精選專案UI",
+  "subtitle": "",
+  "category": "個人網站",
+  "date": "2026-12-05",
+  "status": "完成",
+  "color": "#15803D",
+  "toc": [
+    {
+      "id": "一-重點優化項目總覽",
+      "text": "一、重點優化項目總覽",
+      "level": 2
+    },
+    {
+      "id": "二-技術架構與合規紀律備忘",
+      "text": "二、技術架構與合規紀律備忘",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<hr>\n<h2 id=\"一-重點優化項目總覽\" class=\"article-h2\">一、重點優化項目總覽</h2><h3>1. 作品集 PDF 閱覽器重構（<code>PortfolioView.vue</code>）</h3><ul>\n<li><strong>雙端統一高清 WebP 連續捲動</strong>：淘汰模糊的原生 PDF <code>&lt;iframe&gt;</code> 與手機端單頁翻頁按鈕列，電腦版與手機版全面改為垂直排列的高清 WebP 連續捲動模式。</li>\n<li><strong>黃金可視比例</strong>：調整容器高度（電腦版雙欄 <code>720px</code> / 單欄 <code>860px</code>；手機版 <code>560px</code>），讓視窗一次能同時呈現 <strong>2～2.5 頁</strong>內容，直覺引導訪客上下滑動。</li>\n<li><strong>手勢與交互隔離</strong>：<ul>\n<li>移除電腦版不再需要的黑色點擊遮罩，進站即可直接捲動瀏覽。</li>\n<li>手機端透過 <code>overscroll-behavior-y: contain</code> 隔離滑動事件——<strong>左右滑</strong>切換 <code>Before / After</code> 並連動底部膠囊指示點，<strong>上下滑</strong>則專注捲動 PDF 頁數，不誤觸外層整頁捲動。</li>\n</ul>\n</li>\n</ul>\n<h3>2. YouTube 影片高畫質封面與防破圖機制（<code>PortfolioView.vue</code>）</h3><ul>\n<li><strong>解決封面模糊問題</strong>：改用 Lite YouTube 封面載入模式，優先抓取 <code>maxresdefault.jpg</code>（1280×720 HD）並疊加播放鍵，點擊瞬間才載入播放器自動播放，兼顧畫質與首屏載入速度。</li>\n<li><strong>自動過濾無 HD 封面佔位圖</strong>：針對未生成 720p 封面的舊影片（如《藝文長篇紀錄片》），YouTube 會回傳 <code>120×90</code> 灰色預設圖而非報錯。於圖片 <code>@load</code> 事件檢測 <code>naturalWidth &lt;= 120</code>，自動降級至 <code>sddefault.jpg</code> / <code>hqdefault.jpg</code> 或直接切換為原生播放器。</li>\n</ul>\n<h3>3. 全站捲動與 AI 助理對話記憶升級（<code>style.css</code> / <code>App.vue</code> / <code>backend/main.py</code>）</h3><ul>\n<li><strong>修復桌機版滾輪卡死</strong>：將 <code>src/style.css</code> 中 <code>html</code> 與 <code>body</code> 的 <code>overflow-x: hidden</code> 改為 <code>overflow-x: clip</code>，避免瀏覽器建立多餘內部捲動容器而搶奪 <code>window</code> 滾輪事件。</li>\n<li><strong>AI 助理多輪上下文記憶</strong>：更新 <code>App.vue</code> 的 <code>handleSendMessage</code>，每次提問自動擷取最近 6 則真實對話紀錄（排除開場歡迎詞與當前提問）並隨 <code>POST /api/chat</code> 傳送至後端。</li>\n<li><strong>RAG 檢索語意寬容優化</strong>：微調 <code>backend/main.py</code> System Prompt 第 6 條，讓訪客使用「最近」、「近期」、「推薦」等寬泛時間提問（如「最近讀過的書」）時，能完整列出並依日期排序所有相關書單與文章（嚴格維持原有 <code>candidate_models</code> 清單不變）。</li>\n</ul>\n<h3>4. 社群分享預覽名片（<code>index.html</code>）</h3><ul>\n<li>補齊 Open Graph（<code>og:title</code>、<code>og:description</code>、<code>og:image</code>）與 Twitter Card 標籤，指定 <code>/images/banner-beach.jpg</code> 作為封面圖，讓網址在 LINE、Facebook 與 Discord 分享時呈現完整的圖文預覽卡片。</li>\n</ul>\n<hr>\n<h2 id=\"二-技術架構與合規紀律備忘\" class=\"article-h2\">二、技術架構與合規紀律備忘</h2><ul>\n<li><strong>模型清單鎖定原則</strong>：<code>backend/main.py</code> 內的 <code>candidate_models</code> 順序與名稱為人工調校基準，未來任何後端調整皆<strong>不可更動</strong>。</li>\n<li><strong>GDPR 與個資合規檢查（技能包規範）</strong>：目前網站僅使用純 <code>mailto:</code> 聯絡跳轉且無埋設第三方追蹤腳本，完全合規；未來若在任何專案（含客戶接案）引入 GA4、Meta Pixel 等追蹤工具且面向歐盟市場，必須同步實作 <strong>Cookie 同意橫幅（Cookie Consent Banner）</strong> 與隱私權政策。</li>\n</ul>\n<hr>\n",
+  "plainText": "一、重點優化項目總覽 1. 作品集 PDF 閱覽器重構（ PortfolioView.vue ） 雙端統一高清 WebP 連續捲動 ：淘汰模糊的原生 PDF <iframe> 與手機端單頁翻頁按鈕列，電腦版與手機版全面改為垂直排列的高清 WebP 連續捲動模式。 黃金可視比例 ：調整容器高度（電腦版雙欄 720px / 單欄 860px ；手機版 560px ），讓視窗一次能同時呈現 2～2.5 頁 內容，直覺引導訪客上下滑動。 手勢與交互隔離 ： 移除電腦版不再需要的黑色點擊遮罩，進站即可直接捲動瀏覽。 手機端透過 overscroll-behavior-y: contain 隔離滑動事件—— 左右滑 切換 Before / After 並連動底部膠囊指示點， 上下滑 則專注捲動 PDF 頁數，不誤觸外層整頁捲動。 2. YouTube 影片高畫質封面與防破圖機制（ PortfolioView.vue ） 解決封面模糊問題 ：改用 Lite YouTube 封面載入模式，優先抓取 maxresdefault.jpg （1280×720 HD）並疊加播放鍵，點擊瞬間才載入播放器自動播放，兼顧畫質與首屏載入速度。 自動過濾無 HD 封面佔位圖 ：針對未生成 720p 封面的舊影片（如《藝文長篇紀錄片》），YouTube 會回傳 120×90 灰色預設圖而非報錯。於圖片 @load 事件檢測 naturalWidth <= 120 ，自動降級至 sddefault.jpg / hqdefault.jpg 或直接切換為原生播放器。 3. 全站捲動與 AI 助理對話記憶升級（ style.css / App.vue / backend/main.py ） 修復桌機版滾輪卡死 ：將 src/style.css 中 html 與 body 的 overflow-x: hidden 改為 overflow-x: clip ，避免瀏覽器建立多餘內部捲動容器而搶奪 window 滾輪事件。 AI 助理多輪上下文記憶 ：更新 App.vue 的 handleSendMessage ，每次提問自動擷取最近 6 則真實對話紀錄（排除開場歡迎詞與當前提問）並隨 POST /api/chat 傳送至後端。 RAG 檢索語意寬容優化 ：微調 backend/main.py System Prompt 第 6 條，讓訪客使用「最近」、「近期」、「推薦」等寬泛時間提問（如「最近讀過的書」）時，能完整列出並依日期排序所有相關書單與文章（嚴格維持原有 candidate_models 清單不變）。 4. 社群分享預覽名片（ index.html ） 補齊 Open Graph（ og:title 、 og:description 、 og:image ）與 Twitter Card 標籤，指定 /images/banner-beach.jpg 作為封面圖，讓網址在 LINE、Facebook 與 Discord 分享時呈現完整的圖文預覽卡片。 二、技術架構與合規紀律備忘 模型清單鎖定原則 ： backend/main.py 內的 candidate_models 順序與名稱為人工調校基準，未來任何後端調整皆 不可更動 。 GDPR 與個資合規檢查（技能包規範） ：目前網站僅使用純 mailto: 聯絡跳轉且無埋設第三方追蹤腳本，完全合規；未來若在任何專案（含客戶接案）引入 GA4、Meta Pixel 等追蹤工具且面向歐盟市場，必須同步實作 Cookie 同意橫幅（Cookie Consent Banner） 與隱私權政策。"
+}
