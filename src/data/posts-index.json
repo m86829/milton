@@ -1,5 +1,32 @@
 [
   {
+    "id": "4303eb21-f1cc-806d-95c6-e6260625fc00",
+    "title": "修復部落格文章目錄BUG",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-08",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
+    "id": "4303eb21-f1cc-80fa-a724-c2bf6e585389",
+    "title": "綜合回顧-半自動生成AI影片",
+    "subtitle": "",
+    "category": "AI協作",
+    "date": "2026-12-08",
+    "status": "完成",
+    "color": "#475569"
+  },
+  {
+    "id": "42f3eb21-f1cc-80f6-8416-f8af72dd23d7",
+    "title": "用Python將聲音/逐字稿/PDF合成影片",
+    "subtitle": "",
+    "category": "AI協作",
+    "date": "2026-12-07",
+    "status": "完成",
+    "color": "#475569"
+  },
+  {
     "id": "42f3eb21-f1cc-80c3-aabf-ca91082aa64b",
     "title": "生成老師AI聲音(有經本人同意)",
     "subtitle": "",

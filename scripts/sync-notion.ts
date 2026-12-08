@@ -372,24 +372,39 @@ async function handleFileProperty(files: any[], prefix: string) {
     }
 }
 
-// 輔助函式：清除標題內的 HTML 標籤並產生錨點 ID
-function createHeadingId(rawText: string): { cleanText: string; id: string } {
+// 輔助函式：清除標題內的 HTML 標籤並產生不重複的錨點 ID
+function createHeadingId(
+    rawText: string,
+    headingCountMap?: Map<string, number>
+): { cleanText: string; id: string } {
     const cleanText = rawText.replace(/<[^>]*>/g, '').trim()
-    const id = cleanText
-        .toLowerCase()
-        .replace(/[^\w\u4e00-\u9fa5]+/g, '-')
-        .replace(/^-+|-+$/g, '')
+    const baseId =
+        cleanText
+            .toLowerCase()
+            .replace(/[^\w\u4e00-\u9fa5]+/g, '-')
+            .replace(/^-+|-+\$/g, '') || 'section'
+
+    if (!headingCountMap) {
+        return { cleanText, id: baseId }
+    }
+
+    const seenCount = (headingCountMap.get(baseId) || 0) + 1
+    headingCountMap.set(baseId, seenCount)
+    const id = seenCount === 1 ? baseId : `${baseId}-${seenCount}`
     return { cleanText, id }
 }
 
-// 設定 marked 自訂渲染器（建置期預先為 H1 / H2 加上錨點 ID）
-const buildRenderer = new marked.Renderer()
-buildRenderer.heading = ({ text, depth }: { text: string; depth: number }) => {
-    if (depth === 1 || depth === 2) {
-        const { id } = createHeadingId(text)
-        return `<h${depth} id="${id}" class="article-h${depth}">${text}</h${depth}>`
+// 建立單篇文章專用的 marked 渲染器（確保同名標題序號與目錄 100% 一致）
+function createArticleRenderer(headingCountMap: Map<string, number>) {
+    const renderer = new marked.Renderer()
+    renderer.heading = ({ text, depth }: { text: string; depth: number }) => {
+        if (depth === 1 || depth === 2) {
+            const { id } = createHeadingId(text, headingCountMap)
+            return `<h${depth} id="${id}" class="article-h${depth}">${text}</h${depth}>`
+        }
+        return `<h${depth}>${text}</h${depth}>`
     }
-    return `<h${depth}>${text}</h${depth}>`
+    return renderer
 }
 
 async function syncNotionPosts() {
@@ -445,19 +460,54 @@ async function syncNotionPosts() {
             }
         }
 
-        // 1. 提取階層目錄 (H1 與 H2)
+        // 1. 提取階層目錄 (H1 與 H2)，自動略過程式碼圍欄（``` 或 ~~~）內的註解
         const toc: { id: string; text: string; level: number }[] = []
+        const tocHeadingCounts = new Map<string, number>()
+        let fenceChar: '`' | '~' | null = null
+        let fenceLength = 0
+
         mdString.split('\n').forEach((line) => {
+            const trimmed = line.trim()
+            const fenceMatch = trimmed.match(/^(`{3,}|~{3,})(.*)$/)
+
+            if (fenceMatch) {
+                const marker = fenceMatch[1]
+                const char = marker[0] as '`' | '~'
+                const rest = fenceMatch[2].trim()
+
+                if (!fenceChar) {
+                    // 進入程式碼區塊（依據 CommonMark 規範，反引號圍欄的資訊字串不能包含反引號）
+                    if (char === '~' || !rest.includes('`')) {
+                        fenceChar = char
+                        fenceLength = marker.length
+                    }
+                    return
+                } else if (char === fenceChar && marker.length >= fenceLength && rest === '') {
+                    // 離開程式碼區塊
+                    fenceChar = null
+                    fenceLength = 0
+                    return
+                }
+            }
+
+            // 處於程式碼區塊內時，完全忽略任何 # 開頭的註解
+            if (fenceChar) return
+
             const hMatch = line.match(/^(#{1,2})\s+(.+)$/)
             if (hMatch) {
                 const level = hMatch[1].length
-                const { cleanText, id } = createHeadingId(hMatch[2])
-                toc.push({ id, text: cleanText, level })
+                const { cleanText, id } = createHeadingId(hMatch[2], tocHeadingCounts)
+                if (cleanText) {
+                    toc.push({ id, text: cleanText, level })
+                }
             }
         })
 
-        // 2. 預先將 Markdown 轉成最終 HTML
-        const htmlContent = marked.parse(mdString, { renderer: buildRenderer }) as string
+        // 2. 預先將 Markdown 轉成最終 HTML（使用獨立計數器與目錄錨點保持 100% 一致）
+        const htmlHeadingCounts = new Map<string, number>()
+        const htmlContent = marked.parse(mdString, {
+            renderer: createArticleRenderer(htmlHeadingCounts)
+        }) as string
 
         // 3. 產生乾淨無 HTML 標籤的純文字版本（專供後端 RAG AI 助理檢索用）
         const plainText = htmlContent
