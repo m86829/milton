@@ -456,7 +456,7 @@ function updateMobileChatViewport() {
     window.scrollTo(0, 0)
   }
   const vv = window.visualViewport
-  const kbHeight = Math.max(0, window.innerHeight - vv.height)
+  const kbHeight = Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
   isMobileKeyboardOpen.value = kbHeight > 100
   mobileKeyboardHeight.value = kbHeight > 100 ? kbHeight : 0
 
@@ -982,7 +982,7 @@ async function handleSendMessage(fromQuickChip = false) {
                 v-model="inputMessage" 
                 type="text" 
                 placeholder="詢問 Milton 的學歷、經歷、作品..." 
-                :disabled="isLoading"
+                :readonly="isLoading"
                 @focus="handleChatInputFocus"
                 @blur="updateMobileChatViewport"
                 @keyup.enter="handleSendMessage(false)"
@@ -991,6 +991,7 @@ async function handleSendMessage(fromQuickChip = false) {
                 class="chat-send-btn" 
                 :disabled="isLoading || !inputMessage.trim()" 
                 aria-label="發送訊息"
+                @mousedown.prevent
                 @click="handleSendMessage(false)"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1739,6 +1740,11 @@ async function handleSendMessage(fromQuickChip = false) {
   font-size: 15px;
   color: #0f172a;
   outline: none;
+  transition: opacity 0.2s ease;
+}
+
+.chat-input-pill input:read-only {
+  opacity: 0.65;
 }
 
 .chat-send-btn {
