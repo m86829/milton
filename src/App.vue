@@ -342,12 +342,7 @@ function scrollToTop() {
 // 桌機版：偵測 window 垂直滾輪方向與是否已達內容底部
 let lastDesktopScrollY = 0
 function handleDesktopWindowScroll() {
-  if (isMobile.value) {
-    if (isChatOpen.value && window.scrollY !== 0) {
-      window.scrollTo(0, 0)
-    }
-    return
-  }
+  if (isMobile.value) return
   const currentScrollY = window.scrollY
   const contentBottomY = getDesktopContentBottomY()
 
@@ -445,7 +440,6 @@ const messages = ref<ChatMessage[]>([
   }
 ])
 
-// 仿 LINE 原生手感：外層容器固定 100dvh 零重排、零閃爍，僅用 GPU translateY 平移底部輸入區
 const chatInputRef = ref<HTMLInputElement | null>(null)
 const mobileKeyboardHeight = ref<number>(0)
 const isMobileKeyboardOpen = ref<boolean>(false)
@@ -473,22 +467,30 @@ function syncKeyboardHeightRepeatedly() {
   })
 }
 
-// 1. 在 touchstart 瞬間攔截連續快速點擊（500ms 內），徹底杜絕 iOS Safari 雙擊/三擊選字推擠
+// 1. 在 touchstart 瞬間處理聚焦與防連點，徹底杜絕 iOS 雙擊選字與左上角誤彈「貼上」氣泡
 let lastInputTapTime = 0
 function handleChatInputTouchStart(e: TouchEvent) {
   if (window.innerWidth > 768 || isLoading.value || !chatInputRef.value) return
   const target = e.target as HTMLElement | null
-  if (target?.closest('.chat-send-btn')) return
+  if (target?.closest('.chat-send-btn') || target?.closest('.quick-prompts-wrapper')) return
+
+  const isAlreadyFocused = document.activeElement === chatInputRef.value
+  const isDirectlyOnInput = target === chatInputRef.value
+
+  // 鍵盤已開啟時，若手指點在輸入框周圍白色留白區，直接攔截不讓 iOS 誤判連點彈出「貼上」選單
+  if (isAlreadyFocused && !isDirectlyOnInput) {
+    e.preventDefault()
+    return
+  }
 
   const now = Date.now()
-  if (now - lastInputTapTime < 500) {
-    // 500ms 內的連點直接吞掉，不讓 Safari 觸發雙擊選字與視窗推擠
+  if (now - lastInputTapTime < 600) {
     e.preventDefault()
     return
   }
   lastInputTapTime = now
 
-  if (document.activeElement !== chatInputRef.value) {
+  if (!isAlreadyFocused) {
     e.preventDefault()
     chatInputRef.value.focus({ preventScroll: true })
     syncKeyboardHeightRepeatedly()
@@ -587,17 +589,6 @@ function toggleChat() {
   }
 }
 
-// 抽屜頂部手把／標題列向下輕滑關閉手勢
-let sheetTouchStartY = 0
-function handleSheetHeaderTouchStart(e: TouchEvent) {
-  sheetTouchStartY = e.touches[0].clientY
-}
-function handleSheetHeaderTouchEnd(e: TouchEvent) {
-  const diffY = e.changedTouches[0].clientY - sheetTouchStartY
-  if (diffY > 55 && isChatOpen.value) {
-    isChatOpen.value = false
-  }
-}
 
 async function scrollToBottom() {
   await nextTick()
@@ -882,11 +873,8 @@ async function handleSendMessage(fromQuickChip = false) {
         >
           <div
             class="chat-header"
-            @touchstart.passive="handleSheetHeaderTouchStart"
-            @touchend.passive="handleSheetHeaderTouchEnd"
             @touchmove="preventOuterTouchMove"
           >
-            <div class="sheet-drag-handle" aria-hidden="true"></div>
             <div class="chat-header-row">
               <div class="chat-header-title">
                 <span class="chat-status-dot"></span>
@@ -932,7 +920,11 @@ async function handleSendMessage(fromQuickChip = false) {
             </div>
           </div>
 
-          <div class="chat-input-area" @touchmove="preventOuterTouchMove">
+          <div
+            class="chat-input-area"
+            @touchstart="handleChatInputTouchStart"
+            @touchmove="preventOuterTouchMove"
+          >
             <!-- 常駐置底於輸入框正上方的 20 題橫向滑動提問膠囊（桌機滾輪下滾往右＋左右箭頭，手機手指左右滑） -->
             <div
               class="quick-prompts-wrapper"
@@ -976,7 +968,7 @@ async function handleSendMessage(fromQuickChip = false) {
               </button>
             </div>
 
-            <div class="chat-input-pill" @touchstart="handleChatInputTouchStart">
+            <div class="chat-input-pill">
               <input 
                 ref="chatInputRef"
                 v-model="inputMessage" 
@@ -1864,8 +1856,25 @@ async function handleSendMessage(fromQuickChip = false) {
   }
 
   .chat-header {
-    padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 12px !important;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px !important;
     touch-action: none !important;
+  }
+
+  .chat-header-title > div {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .title-main {
+    font-size: 0.96rem;
+    white-space: nowrap;
+  }
+
+  .title-sub {
+    font-size: 0.72rem;
+    white-space: nowrap;
   }
 
   .chat-messages-container {
@@ -1880,37 +1889,50 @@ async function handleSendMessage(fromQuickChip = false) {
     display: none !important;
   }
 
-  /* 輸入區底部與右下角 50px 關閉按鈕（bottom: 20px, right: 16px）水平對齊，右側留 78px（含 12px 防誤觸間距） */
+  /* 輸入區底部與右下角關閉按鈕對齊，並收斂上下間距釋放對話閱讀高度 */
   .chat-input-area {
     position: relative;
     z-index: 2;
-    padding: 12px 78px 20px 14px !important;
+    padding: 8px 78px 16px 14px !important;
     background: #ffffff !important;
     transform: translate3d(0, calc(var(--mobile-kb-height, 0px) * -1), 0);
     will-change: transform;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -webkit-touch-callout: none !important;
   }
 
-  /* 鍵盤彈起時（鍵盤蓋住底部關閉鈕），輸入框自動橫向展開吃滿安全寬度 */
+  /* 鍵盤彈起時（鍵盤蓋住底部關閉鈕），輸入框自動橫向展開吃滿安全寬度並進一步壓縮高度 */
   .milton-chat-card.is-keyboard-open .chat-input-area {
-    padding: 10px 14px !important;
+    padding: 6px 14px 8px !important;
+  }
+
+  .quick-prompts-wrapper {
+    margin-bottom: 11px !important;
+  }
+
+  .quick-prompt-chip {
+    padding: 4px 11px !important;
+    font-size: 0.78rem !important;
   }
 
   .chat-input-pill {
-    min-height: 50px !important;
-    padding: 4px 6px 4px 16px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 4px 0 14px !important;
     box-sizing: border-box !important;
     touch-action: manipulation !important;
   }
 
   .chat-input-pill input {
-    height: 38px !important;
+    height: 100% !important;
     font-size: 16px !important; /* 防止 iOS Safari 聚焦輸入框時自動放大視窗 */
   }
 
   .chat-send-btn {
-    flex: 0 0 38px !important;
-    width: 38px !important;
-    height: 38px !important;
+    flex: 0 0 32px !important;
+    width: 32px !important;
+    height: 32px !important;
   }
 
   .chat-slide-enter-from,

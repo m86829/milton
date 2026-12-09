@@ -1,5 +1,23 @@
 [
   {
+    "id": "4313eb21-f1cc-8069-b055-fd5b5ceffbe1",
+    "title": "修復手機AI助理輸入框與頁面跳動問題",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-09",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
+    "id": "4313eb21-f1cc-8091-810f-ce426f0d7290",
+    "title": "修正手機版跨頁或往左Banner左閃白底",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-09",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
     "id": "4313eb21-f1cc-8025-9b9f-fa2d3043bd72",
     "title": "優化手機版分頁橫向滑動顯示",
     "subtitle": "",

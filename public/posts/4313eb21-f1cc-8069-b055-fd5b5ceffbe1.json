@@ -1,0 +1,33 @@
+{
+  "id": "4313eb21-f1cc-8069-b055-fd5b5ceffbe1",
+  "title": "修復手機AI助理輸入框與頁面跳動問題",
+  "subtitle": "",
+  "category": "個人網站",
+  "date": "2026-12-09",
+  "status": "完成",
+  "color": "#15803D",
+  "toc": [
+    {
+      "id": "一-問題現象",
+      "text": "一、問題現象",
+      "level": 2
+    },
+    {
+      "id": "二-根本原因",
+      "text": "二、根本原因",
+      "level": 2
+    },
+    {
+      "id": "三-解決方案與架構調整",
+      "text": "三、解決方案與架構調整",
+      "level": 2
+    },
+    {
+      "id": "四-最終效果",
+      "text": "四、最終效果",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<h2 id=\"一-問題現象\" class=\"article-h2\">一、問題現象</h2><ol>\n<li><strong>偶發頂端標題列下移閃跳</strong>：在 iOS Safari / Chrome 開啟全螢幕 AI 助理聊天室後，若手指點在輸入框膠囊下方邊緣的留白區域，或連續切換對話區與輸入框焦點時，頂端 <code>Milton AI 助理</code> 標題列會瞬間往下跳至螢幕中央再彈回頂端。</li>\n<li><strong>連點輸入區下方留白導致原生選單偏移</strong>：當鍵盤已處於開啟狀態，使用者連續點擊輸入框膠囊下方的白色邊距時，畫面左上角 <code>(0, 0)</code> 會誤彈出 iOS 原生的「貼上｜自動填寫」編輯氣泡。</li>\n</ol>\n<hr>\n<h2 id=\"二-根本原因\" class=\"article-h2\">二、根本原因</h2><ul>\n<li><strong>系統級鍵盤工具列限制確認</strong>：經調研 WebKit 與主流網頁應用實測，鍵盤上方的密碼、信用卡與收起鍵盤輔助列屬於 iOS 原生 <code>inputAccessoryView</code> 系統層級 UI，網頁前端無法透過 HTML / CSS / JS 移除，僅能透過壓縮標題列與輸入區高度最大化可視閱讀空間。</li>\n<li><strong>觸控熱區與焦點判定的幾何落差</strong>：<ul>\n<li>原本 <code>touchstart</code> 聚焦邏輯僅綁定在內層膠囊 <code>.chat-input-pill</code>，未涵蓋外層 <code>.chat-input-area</code> 下方 <code>16px</code> 的白色邊距，導致點偏至輸入框下方時未正確觸發自訂聚焦流程，進而引起瀏覽器視口重排跳動。</li>\n<li>當 <code>&lt;input&gt;</code> 已取得焦點時，若手指在輸入框外的空白留白區連續點擊，iOS 仍會判定為針對焦點元素的連點手勢；由於觸控座標落在 <code>&lt;input&gt;</code> 矩形外，系統計算編輯氣泡定位時退回原點 <code>(0, 0)</code>，造成「貼上」選單出現在螢幕左上角。</li>\n</ul>\n</li>\n</ul>\n<hr>\n<h2 id=\"三-解決方案與架構調整\" class=\"article-h2\">三、解決方案與架構調整</h2><ol>\n<li><strong>擴大輸入區點擊熱區並撐滿輸入框高度</strong></li>\n</ol>\n<ul>\n<li>將 <code>.chat-input-pill</code> 上下內距歸零，讓 <code>&lt;input&gt;</code> 高度 <code>100%</code> 填滿整顆 <code>40px</code> 膠囊，消除內部上下縫隙。</li>\n<li>將 <code>@touchstart=\"handleChatInputTouchStart\"</code> 移至外層 <code>.chat-input-area</code>，並放行 <code>.quick-prompts-wrapper</code> 快捷提問列與 <code>.chat-send-btn</code> 送出按鈕，使輸入框周圍白色留白區皆納入穩定聚焦熱區。</li>\n</ul>\n<ol>\n<li><strong>攔截已聚焦狀態下的空白區重複點擊</strong></li>\n</ol>\n<ul>\n<li>在 <code>handleChatInputTouchStart</code> 中判斷 <code>isAlreadyFocused &amp;&amp; !isDirectlyOnInput</code>，當鍵盤已彈起且手指非直接點擊 <code>&lt;input&gt;</code> 本體時，直接執行 <code>e.preventDefault()</code> 吞掉多餘點擊，防止誤觸發 iOS 連點氣泡。</li>\n<li>為 <code>.chat-input-area</code> 加上 <code>user-select: none</code> 與 <code>-webkit-touch-callout: none</code>，避免長按或連點外層容器引發原生文字選取框。</li>\n</ul>\n<ol>\n<li><strong>清理測試過程中疊加的冗餘程式碼</strong></li>\n</ol>\n<ul>\n<li>移除無實質效果的 <code>mobileViewportOffsetTop</code> 位移補償變數與 <code>.chat-header</code> 的 <code>transform</code> 偏移樣式。</li>\n<li>移除 <code>handleDesktopWindowScroll</code> 內重複的手機版捲動重置判斷、<code>handleChatInputFocus</code> 內重複的 <code>requestAnimationFrame</code> 疊加呼叫，以及已改由右下角按鈕取代的舊版抽屜手把與下滑關閉手勢事件，避免繞過 <code>toggleChat()</code> 造成背景鎖定未解除。</li>\n</ul>\n<hr>\n<h2 id=\"四-最終效果\" class=\"article-h2\">四、最終效果</h2><ul>\n<li>點擊輸入框本體或下方邊緣留白時，鍵盤均可即時穩定喚起，頂端 <code>Milton AI 助理</code> 標題列完全固定於螢幕最上方不再閃跳。</li>\n<li>鍵盤開啟狀態下連點輸入框下方空白處不再於左上角誤彈「貼上｜自動填寫」氣泡，同時完整保留長按輸入框文字區的正常貼上功能。</li>\n</ul>\n",
+  "plainText": "一、問題現象 偶發頂端標題列下移閃跳 ：在 iOS Safari / Chrome 開啟全螢幕 AI 助理聊天室後，若手指點在輸入框膠囊下方邊緣的留白區域，或連續切換對話區與輸入框焦點時，頂端 Milton AI 助理 標題列會瞬間往下跳至螢幕中央再彈回頂端。 連點輸入區下方留白導致原生選單偏移 ：當鍵盤已處於開啟狀態，使用者連續點擊輸入框膠囊下方的白色邊距時，畫面左上角 (0, 0) 會誤彈出 iOS 原生的「貼上｜自動填寫」編輯氣泡。 二、根本原因 系統級鍵盤工具列限制確認 ：經調研 WebKit 與主流網頁應用實測，鍵盤上方的密碼、信用卡與收起鍵盤輔助列屬於 iOS 原生 inputAccessoryView 系統層級 UI，網頁前端無法透過 HTML / CSS / JS 移除，僅能透過壓縮標題列與輸入區高度最大化可視閱讀空間。 觸控熱區與焦點判定的幾何落差 ： 原本 touchstart 聚焦邏輯僅綁定在內層膠囊 .chat-input-pill ，未涵蓋外層 .chat-input-area 下方 16px 的白色邊距，導致點偏至輸入框下方時未正確觸發自訂聚焦流程，進而引起瀏覽器視口重排跳動。 當 <input> 已取得焦點時，若手指在輸入框外的空白留白區連續點擊，iOS 仍會判定為針對焦點元素的連點手勢；由於觸控座標落在 <input> 矩形外，系統計算編輯氣泡定位時退回原點 (0, 0) ，造成「貼上」選單出現在螢幕左上角。 三、解決方案與架構調整 擴大輸入區點擊熱區並撐滿輸入框高度 將 .chat-input-pill 上下內距歸零，讓 <input> 高度 100% 填滿整顆 40px 膠囊，消除內部上下縫隙。 將 @touchstart=\"handleChatInputTouchStart\" 移至外層 .chat-input-area ，並放行 .quick-prompts-wrapper 快捷提問列與 .chat-send-btn 送出按鈕，使輸入框周圍白色留白區皆納入穩定聚焦熱區。 攔截已聚焦狀態下的空白區重複點擊 在 handleChatInputTouchStart 中判斷 isAlreadyFocused && !isDirectlyOnInput ，當鍵盤已彈起且手指非直接點擊 <input> 本體時，直接執行 e.preventDefault() 吞掉多餘點擊，防止誤觸發 iOS 連點氣泡。 為 .chat-input-area 加上 user-select: none 與 -webkit-touch-callout: none ，避免長按或連點外層容器引發原生文字選取框。 清理測試過程中疊加的冗餘程式碼 移除無實質效果的 mobileViewportOffsetTop 位移補償變數與 .chat-header 的 transform 偏移樣式。 移除 handleDesktopWindowScroll 內重複的手機版捲動重置判斷、 handleChatInputFocus 內重複的 requestAnimationFrame 疊加呼叫，以及已改由右下角按鈕取代的舊版抽屜手把與下滑關閉手勢事件，避免繞過 toggleChat() 造成背景鎖定未解除。 四、最終效果 點擊輸入框本體或下方邊緣留白時，鍵盤均可即時穩定喚起，頂端 Milton AI 助理 標題列完全固定於螢幕最上方不再閃跳。 鍵盤開啟狀態下連點輸入框下方空白處不再於左上角誤彈「貼上｜自動填寫」氣泡，同時完整保留長按輸入框文字區的正常貼上功能。"
+}

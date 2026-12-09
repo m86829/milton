@@ -1,0 +1,33 @@
+{
+  "id": "4313eb21-f1cc-8091-810f-ce426f0d7290",
+  "title": "修正手機版跨頁或往左Banner左閃白底",
+  "subtitle": "",
+  "category": "個人網站",
+  "date": "2026-12-09",
+  "status": "完成",
+  "color": "#15803D",
+  "toc": [
+    {
+      "id": "一-問題現象",
+      "text": "一、問題現象",
+      "level": 2
+    },
+    {
+      "id": "二-根本原因",
+      "text": "二、根本原因",
+      "level": 2
+    },
+    {
+      "id": "三-解決方案與架構調整",
+      "text": "三、解決方案與架構調整",
+      "level": 2
+    },
+    {
+      "id": "四-最終效果",
+      "text": "四、最終效果",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<h2 id=\"一-問題現象\" class=\"article-h2\">一、問題現象</h2><ol>\n<li><strong>單純手指左右滑動表現正常</strong>：在手機版 <code>overflow-x: scroll</code> 橫向分頁架構下，逐頁左右滑動時各分頁的 Banner 圖片與標題皆能正常顯示，無白底殘留。</li>\n<li><strong>點擊頂端導覽按鈕跨頁跳轉後出現白底</strong>：一旦使用者點擊頂端導覽列英文按鈕（例如從第一頁直接跳轉至右側較遠的 <code>PERSONAL</code> 或 <code>BLOG</code> 分頁），落地後若立即從右往左滑動切換回左側分頁，左側分頁的 Banner 區塊會短暫閃現白底或延遲重繪。</li>\n</ol>\n<h2 id=\"二-根本原因\" class=\"article-h2\">二、根本原因</h2><ul>\n<li><strong>程式平滑捲動飛越導致離屏紋理未建立</strong>：點擊頂端導覽按鈕會觸發 <code>scrollerRef.scrollTo({ left: index * pageWidth, behavior: 'smooth' })</code> 高速跨頁位移。在 iOS Safari（WebKit）的圖塊快取機制下，快速飛越的中間與左側分頁尚未完成光柵化（Rasterize）便已移出可視區域，導致後續往左滑拉出相鄰頁面時缺乏現成的 GPU 合成層快取而露白底。</li>\n<li><strong>固定延遲時間無法兼顧不同跨頁距離</strong>：原本寫死 <code>450ms</code> 解除程式捲動鎖定，未針對跨 1 頁至跨 4 頁的動畫耗時差異做分級處理，也未在落地瞬間主動預熱左側相鄰分頁的 Banner 圖層。</li>\n</ul>\n<h2 id=\"三-解決方案與架構調整\" class=\"article-h2\">三、解決方案與架構調整</h2><ol>\n<li><strong>依跨頁距離動態計算捲動落地時間（</strong><code><strong>getScrollDurationByDistance</strong></code><strong>）</strong></li>\n</ol>\n<ul>\n<li>在 <code>src/App.vue</code> 新增跨頁距離計算邏輯（<code>Math.abs(index - prevIndex)</code>），分別對應跨 1 頁 <code>280ms</code>、跨 2 頁 <code>340ms</code>、跨 3 頁 <code>400ms</code>、跨 4 頁 <code>450ms</code>。</li>\n<li>確保不同跳轉距離都能在平滑捲動動畫剛好靜止時解除 <code>isClickScrolling</code> 狀態並恢復 <code>scroll-snap</code> 吸附。</li>\n</ul>\n<ol>\n<li><strong>跳轉落地瞬間強制預熱左側與當前 Banner 圖層</strong></li>\n</ol>\n<ul>\n<li>在 <code>changeTabByIndex</code> 的計時器回呼中，針對目標分頁（<code>index</code>）與緊鄰左側分頁（<code>index - 1</code>）的 <code>.pane-banner-img</code> 執行 <code>img.decode()</code>，並對 <code>.page-banner</code> 設定 <code>willChange = 'transform'</code> 與讀取 <code>offsetHeight</code> 觸發合成層提交，搶在手指往左滑動前將 Banner 紋理推進 GPU 顯存。</li>\n</ul>\n<ol>\n<li><strong>CSS 合成層提示補強</strong></li>\n</ol>\n<ul>\n<li>於 <code>.swipe-page-pane .page-banner</code> 樣式補上 <code>will-change: transform</code>，搭配原有的 <code>translate3d(0, 0, 0)</code> 與 <code>backface-visibility: hidden</code>，維持 <code>120px</code> 高度 Banner 區塊的獨立圖層駐留，且不改動原本 5 頁各自獨立垂直捲動的 Threads 風格架構。</li>\n</ul>\n<h2 id=\"四-最終效果\" class=\"article-h2\">四、最終效果</h2><ul>\n<li>點擊手機版頂端導覽按鈕跨頁跳轉後，立即往左滑動切回前頁時，Banner 區塊完全消除白底閃爍與重繪延遲。</li>\n<li>完整保留原生 <code>overflow-x: scroll</code> 與 <code>scroll-snap</code> 滑動手感，以及 5 個分頁各自獨立記憶垂直捲動高度的體驗。</li>\n</ul>\n",
+  "plainText": "一、問題現象 單純手指左右滑動表現正常 ：在手機版 overflow-x: scroll 橫向分頁架構下，逐頁左右滑動時各分頁的 Banner 圖片與標題皆能正常顯示，無白底殘留。 點擊頂端導覽按鈕跨頁跳轉後出現白底 ：一旦使用者點擊頂端導覽列英文按鈕（例如從第一頁直接跳轉至右側較遠的 PERSONAL 或 BLOG 分頁），落地後若立即從右往左滑動切換回左側分頁，左側分頁的 Banner 區塊會短暫閃現白底或延遲重繪。 二、根本原因 程式平滑捲動飛越導致離屏紋理未建立 ：點擊頂端導覽按鈕會觸發 scrollerRef.scrollTo({ left: index * pageWidth, behavior: 'smooth' }) 高速跨頁位移。在 iOS Safari（WebKit）的圖塊快取機制下，快速飛越的中間與左側分頁尚未完成光柵化（Rasterize）便已移出可視區域，導致後續往左滑拉出相鄰頁面時缺乏現成的 GPU 合成層快取而露白底。 固定延遲時間無法兼顧不同跨頁距離 ：原本寫死 450ms 解除程式捲動鎖定，未針對跨 1 頁至跨 4 頁的動畫耗時差異做分級處理，也未在落地瞬間主動預熱左側相鄰分頁的 Banner 圖層。 三、解決方案與架構調整 依跨頁距離動態計算捲動落地時間（ getScrollDurationByDistance ） 在 src/App.vue 新增跨頁距離計算邏輯（ Math.abs(index - prevIndex) ），分別對應跨 1 頁 280ms 、跨 2 頁 340ms 、跨 3 頁 400ms 、跨 4 頁 450ms 。 確保不同跳轉距離都能在平滑捲動動畫剛好靜止時解除 isClickScrolling 狀態並恢復 scroll-snap 吸附。 跳轉落地瞬間強制預熱左側與當前 Banner 圖層 在 changeTabByIndex 的計時器回呼中，針對目標分頁（ index ）與緊鄰左側分頁（ index - 1 ）的 .pane-banner-img 執行 img.decode() ，並對 .page-banner 設定 willChange = 'transform' 與讀取 offsetHeight 觸發合成層提交，搶在手指往左滑動前將 Banner 紋理推進 GPU 顯存。 CSS 合成層提示補強 於 .swipe-page-pane .page-banner 樣式補上 will-change: transform ，搭配原有的 translate3d(0, 0, 0) 與 backface-visibility: hidden ，維持 120px 高度 Banner 區塊的獨立圖層駐留，且不改動原本 5 頁各自獨立垂直捲動的 Threads 風格架構。 四、最終效果 點擊手機版頂端導覽按鈕跨頁跳轉後，立即往左滑動切回前頁時，Banner 區塊完全消除白底閃爍與重繪延遲。 完整保留原生 overflow-x: scroll 與 scroll-snap 滑動手感，以及 5 個分頁各自獨立記憶垂直捲動高度的體驗。"
+}
