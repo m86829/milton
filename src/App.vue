@@ -122,9 +122,21 @@ function persistActiveTab(index: number) {
   }
 }
 
+// 依據跨頁距離回傳對應的平滑捲動落地時間（ms）
+function getScrollDurationByDistance(distance: number): number {
+  if (distance <= 1) return 280
+  if (distance === 2) return 340
+  if (distance === 3) return 400
+  return 450
+}
+
 // 點擊頂部導覽按鈕
 function changeTabByIndex(index: number) {
-  const isSameTab = activeTabIndex.value === index
+  const prevIndex = activeTabIndex.value
+  const isSameTab = prevIndex === index
+  const pageDistance = Math.abs(index - prevIndex)
+  const scrollDuration = getScrollDurationByDistance(pageDistance)
+
   activeTabIndex.value = index
   persistActiveTab(index)
   isNavVisible.value = true
@@ -142,7 +154,22 @@ function changeTabByIndex(index: number) {
     clickScrollTimer = setTimeout(() => {
       isClickScrolling = false
       scrollerRef.value?.classList.remove('is-programmatic-scrolling')
-    }, 450)
+
+      // 跨頁跳轉落地後，強制預熱「左側相鄰頁」與「當前頁」的 Banner 圖層，防止後續左滑閃白底
+      ;[index - 1, index].forEach((targetIdx) => {
+        if (targetIdx < 0 || targetIdx >= tabs.length) return
+        const pane = getActivePaneEl(targetIdx)
+        const banner = pane?.querySelector<HTMLElement>('.page-banner')
+        const img = pane?.querySelector<HTMLImageElement>('.pane-banner-img')
+        if (img && typeof img.decode === 'function') {
+          img.decode().catch(() => {})
+        }
+        if (banner) {
+          banner.style.willChange = 'transform'
+          void banner.offsetHeight
+        }
+      })
+    }, scrollDuration)
 
     // 若點擊的是「目前已經在看的分頁」或頂部導覽列，貼心平滑捲回該分頁最上方
     const targetPane = getActivePaneEl(index)
@@ -1177,6 +1204,7 @@ async function handleSendMessage(fromQuickChip = false) {
     height: 120px;
     overflow: hidden;
     background: #2c4257 !important;
+    will-change: transform;
     transform: translate3d(0, 0, 0);
     -webkit-transform: translate3d(0, 0, 0);
     backface-visibility: hidden;
