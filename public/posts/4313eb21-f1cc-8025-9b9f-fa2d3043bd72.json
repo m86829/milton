@@ -1,0 +1,33 @@
+{
+  "id": "4313eb21-f1cc-8025-9b9f-fa2d3043bd72",
+  "title": "優化手機版分頁橫向滑動顯示",
+  "subtitle": "",
+  "category": "個人網站",
+  "date": "2026-12-09",
+  "status": "完成",
+  "color": "#15803D",
+  "toc": [
+    {
+      "id": "一-問題現象",
+      "text": "一、問題現象",
+      "level": 2
+    },
+    {
+      "id": "二-根本原因",
+      "text": "二、根本原因",
+      "level": 2
+    },
+    {
+      "id": "三-解決方案與架構調整",
+      "text": "三、解決方案與架構調整",
+      "level": 2
+    },
+    {
+      "id": "四-最終效果",
+      "text": "四、最終效果",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<h2 id=\"一-問題現象\" class=\"article-h2\">一、問題現象</h2><p>在手機版（iOS Safari）左右滑動切換 5 個主分頁（ABOUT、SOLUTIONS、WORK、PERSONAL、BLOG）時，遇到以下幾個影響原生流暢感的體驗問題：</p>\n<ol>\n<li><strong>預覽隔壁分頁時 Banner 無法同步滑出或閃爍</strong>：使用單一共用固定 Banner 時，白色大字標題需滑過螢幕 50% 才會突然跳換；若改用原本的 CSS <code>background-image</code> 獨立 Banner，在滑進畫面瞬間又會因 iOS Safari 延遲解碼而閃出白底或深藍底色。</li>\n<li><strong>兩頁垂直捲動高度不同步時的錯位與抖動</strong>：當左頁停在最頂端（有 Banner）、右頁已往下滑過（Banner 已收起）時，透過 JS 逐幀計算 <code>clip-path</code> 裁剪交界線雖然能對齊高度，但 JS 與 GPU 合成器之間會有 1 幀時差，導致滑動時交界處出現微小抖動。</li>\n<li><strong>圖層層級遮擋</strong>：單獨對圖片啟用 <code>transform: translate3d(0, 0, 0)</code> 後，Safari 硬體合成器將圖片推至最上層，導致原有的黑色半透明遮罩與白色大字標題被圖片蓋住。</li>\n</ol>\n<h2 id=\"二-根本原因\" class=\"article-h2\">二、根本原因</h2><ul>\n<li><strong>iOS Safari 離屏渲染與合成器機制</strong>：對於位於橫向 <code>scroll-snap</code> 容器視窗外的元素，Safari 預設不會預先建立 GPU 繪製紋理；而透過 JavaScript 監聽 <code>@scroll</code> 動態修改 <code>clip-path</code> 百分比，則會因主執行緒與手勢捲動的幀率不同步產生交界處抖動。</li>\n<li><strong>GPU Stacking Context 順序</strong>：在 WebKit 引擎中，若同層級元素只有圖片套用 <code>translate3d(0, 0, 0)</code>，硬體合成器會優先繪製該圖層而無視一般元素的 <code>z-index</code>。</li>\n</ul>\n<h2 id=\"三-解決方案與架構調整\" class=\"article-h2\">三、解決方案與架構調整</h2><ol>\n<li><strong>獨立分頁 Banner ＋ 圖片預解碼（零 JS 逐幀計算）</strong></li>\n</ol>\n<ul>\n<li>移除所有 JS <code>clip-path</code> 與垂直偏移插值計算，讓 5 個分頁各自保留獨立的 <code>.page-banner</code> 與對應中文標題，交界處完全交由瀏覽器硬體原生合成，徹底消除滑動抖動。</li>\n<li>將 CSS <code>background-image</code> 改為 <code>&lt;picture&gt;</code> 搭配 <code>&lt;img loading=\"eager\" decoding=\"sync\"&gt;</code>，並於 <code>onMounted</code> 時呼叫 <code>img.decode()</code> 預先解碼推進 GPU 顯存。</li>\n</ul>\n<ol>\n<li><strong>局部 GPU 圖層駐留與同層級對齊</strong></li>\n</ol>\n<ul>\n<li>僅針對高度 <code>120px</code> 的 <code>.page-banner</code> 小區塊啟用 <code>transform: translate3d(0, 0, 0)</code> 與 <code>backface-visibility: hidden</code>（避免整頁捲動卡頓），並同步為 <code>.banner-overlay</code> 黑色遮罩與 <code>.banner-title</code> 白色大字加上 <code>translate3d(0, 0, 0)</code>，確保 <code>z-index: 0 → 1 → 2</code> 顯示順序完全正確。</li>\n</ul>\n<ol>\n<li><strong>首末頁水平邊界鎖定</strong></li>\n</ol>\n<ul>\n<li>在 <code>handlePaneTouchMove</code> 補上第 1 頁往左邊界外拉與最後一頁往右邊界外拉的攔截邏輯，搭配 <code>overscroll-behavior-x: none</code> 與鎖死 <code>89px</code> 導覽列高度，消除邊界拉扯白縫。</li>\n</ul>\n<h2 id=\"四-最終效果\" class=\"article-h2\">四、最終效果</h2><ul>\n<li>手指剛開始左右滑動預覽隔壁分頁時，隔壁頁的「海灘背景 ＋ 黑色遮罩 ＋ 白色大字標題」完整跟著頁面同步滑入，交界線乾淨俐落、零抖動、不閃底色。</li>\n<li>5 個分頁各自記憶獨立的垂直捲動高度，互不干擾，達到接近原生 App 的滑動手感。</li>\n</ul>\n",
+  "plainText": "一、問題現象 在手機版（iOS Safari）左右滑動切換 5 個主分頁（ABOUT、SOLUTIONS、WORK、PERSONAL、BLOG）時，遇到以下幾個影響原生流暢感的體驗問題： 預覽隔壁分頁時 Banner 無法同步滑出或閃爍 ：使用單一共用固定 Banner 時，白色大字標題需滑過螢幕 50% 才會突然跳換；若改用原本的 CSS background-image 獨立 Banner，在滑進畫面瞬間又會因 iOS Safari 延遲解碼而閃出白底或深藍底色。 兩頁垂直捲動高度不同步時的錯位與抖動 ：當左頁停在最頂端（有 Banner）、右頁已往下滑過（Banner 已收起）時，透過 JS 逐幀計算 clip-path 裁剪交界線雖然能對齊高度，但 JS 與 GPU 合成器之間會有 1 幀時差，導致滑動時交界處出現微小抖動。 圖層層級遮擋 ：單獨對圖片啟用 transform: translate3d(0, 0, 0) 後，Safari 硬體合成器將圖片推至最上層，導致原有的黑色半透明遮罩與白色大字標題被圖片蓋住。 二、根本原因 iOS Safari 離屏渲染與合成器機制 ：對於位於橫向 scroll-snap 容器視窗外的元素，Safari 預設不會預先建立 GPU 繪製紋理；而透過 JavaScript 監聽 @scroll 動態修改 clip-path 百分比，則會因主執行緒與手勢捲動的幀率不同步產生交界處抖動。 GPU Stacking Context 順序 ：在 WebKit 引擎中，若同層級元素只有圖片套用 translate3d(0, 0, 0) ，硬體合成器會優先繪製該圖層而無視一般元素的 z-index 。 三、解決方案與架構調整 獨立分頁 Banner ＋ 圖片預解碼（零 JS 逐幀計算） 移除所有 JS clip-path 與垂直偏移插值計算，讓 5 個分頁各自保留獨立的 .page-banner 與對應中文標題，交界處完全交由瀏覽器硬體原生合成，徹底消除滑動抖動。 將 CSS background-image 改為 <picture> 搭配 <img loading=\"eager\" decoding=\"sync\"> ，並於 onMounted 時呼叫 img.decode() 預先解碼推進 GPU 顯存。 局部 GPU 圖層駐留與同層級對齊 僅針對高度 120px 的 .page-banner 小區塊啟用 transform: translate3d(0, 0, 0) 與 backface-visibility: hidden （避免整頁捲動卡頓），並同步為 .banner-overlay 黑色遮罩與 .banner-title 白色大字加上 translate3d(0, 0, 0) ，確保 z-index: 0 → 1 → 2 顯示順序完全正確。 首末頁水平邊界鎖定 在 handlePaneTouchMove 補上第 1 頁往左邊界外拉與最後一頁往右邊界外拉的攔截邏輯，搭配 overscroll-behavior-x: none 與鎖死 89px 導覽列高度，消除邊界拉扯白縫。 四、最終效果 手指剛開始左右滑動預覽隔壁分頁時，隔壁頁的「海灘背景 ＋ 黑色遮罩 ＋ 白色大字標題」完整跟著頁面同步滑入，交界線乾淨俐落、零抖動、不閃底色。 5 個分頁各自記憶獨立的垂直捲動高度，互不干擾，達到接近原生 App 的滑動手感。"
+}

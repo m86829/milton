@@ -1,5 +1,14 @@
 [
   {
+    "id": "4313eb21-f1cc-8025-9b9f-fa2d3043bd72",
+    "title": "優化手機版分頁橫向滑動顯示",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-09",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
     "id": "4303eb21-f1cc-806d-95c6-e6260625fc00",
     "title": "修復部落格文章目錄BUG",
     "subtitle": "",

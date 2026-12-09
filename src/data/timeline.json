@@ -1,5 +1,21 @@
 [
   {
+    "id": "4313eb21-f1cc-803a-afe0-e747180654e3",
+    "type": "range",
+    "color": "#15803D",
+    "track": 4,
+    "category": "",
+    "title": "作品集個人網站",
+    "subtitle": "開始認真持續更新及優化",
+    "startDate": "2026-11-01",
+    "endDate": null,
+    "isOngoing": true,
+    "dateDisplay": "2026.11 - 至今",
+    "points": [
+      "可詢問AI助手關於我"
+    ]
+  },
+  {
     "id": "4103eb21-f1cc-80e8-aecc-c8944810e6d7",
     "type": "point",
     "color": "#4f46e5",
@@ -38,7 +54,7 @@
     "track": 3,
     "category": "",
     "title": "與Gemini 開始頻繁協作",
-    "subtitle": "製作此個人網站及實用小工具",
+    "subtitle": "製作各種實用小工具",
     "startDate": "2026-01-01",
     "endDate": null,
     "isOngoing": true,
