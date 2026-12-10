@@ -1,5 +1,14 @@
 [
   {
+    "id": "4323eb21-f1cc-8099-9f66-d89044232508",
+    "title": "發現隔天Banner復發閃白底之問題",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-10",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
     "id": "4313eb21-f1cc-8069-b055-fd5b5ceffbe1",
     "title": "修復手機AI助理輸入框與頁面跳動問題",
     "subtitle": "",
@@ -115,6 +124,15 @@
     "date": "2026-12-02",
     "status": "完成",
     "color": "#15803D"
+  },
+  {
+    "id": "42a3eb21-f1cc-8017-a9b4-fdc808dda69a",
+    "title": "《Purpose & Profit》實戰手冊",
+    "subtitle": "",
+    "category": "讀書筆記",
+    "date": "2026-12-10",
+    "status": "完成",
+    "color": "#C2410C"
   },
   {
     "id": "4293eb21-f1cc-8049-9916-e986fe0db9ba",

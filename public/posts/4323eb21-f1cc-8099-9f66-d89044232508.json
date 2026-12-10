@@ -1,0 +1,33 @@
+{
+  "id": "4323eb21-f1cc-8099-9f66-d89044232508",
+  "title": "發現隔天Banner復發閃白底之問題",
+  "subtitle": "",
+  "category": "個人網站",
+  "date": "2026-12-10",
+  "status": "完成",
+  "color": "#15803D",
+  "toc": [
+    {
+      "id": "一-問題現象",
+      "text": "一、問題現象",
+      "level": 2
+    },
+    {
+      "id": "二-根本原因",
+      "text": "二、根本原因",
+      "level": 2
+    },
+    {
+      "id": "三-解決方案與架構調整",
+      "text": "三、解決方案與架構調整",
+      "level": 2
+    },
+    {
+      "id": "四-驗證結果與最終效果",
+      "text": "四、驗證結果與最終效果",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<h2 id=\"一-問題現象\" class=\"article-h2\">一、問題現象</h2><ol>\n<li><strong>昨日修復後隔日冷啟動復發</strong>：前一日完成 <code>img.decode()</code> 預熱與 GPU 圖層設定後，當下實測正常，但隔日重新開啟網站時，手機版橫向滑動切換分頁的瞬間，Banner 區塊再次出現短暫白底閃爍。</li>\n<li><strong>雙向滑動觸發範圍擴大</strong>：不僅向左滑動會觸發閃白，向右滑動切換分頁時同樣出現 Banner 短暫露白後才顯示圖片的現象。</li>\n</ol>\n<hr>\n<h2 id=\"二-根本原因\" class=\"article-h2\">二、根本原因</h2><ul>\n<li><strong>iOS Safari 省電機制回收畫面外 AVIF 解碼結果</strong>：雖然頁面載入初期透過 <code>img.decode()</code> 將圖片預熱進顯存，但 iOS Safari 只要將分頁移出可視視窗一段時間，為了省電仍會主動釋放視窗外（offscreen）頁面的 <strong>AVIF</strong> 解碼快取。</li>\n<li><strong>AVIF 重新解碼延遲與同步阻塞</strong>：當使用者再次左右滑動、分頁重新進入視窗的瞬間，Safari 必須現場重新解碼 AVIF；由於 AVIF 解碼耗時較長，且原本使用 <code>&lt;picture&gt;</code> 搭配 <code>decoding=\"sync\"</code> 造成主執行緒排隊等待，在完成繪製前的約 0.1 秒空窗便直接露出底層白畫布。</li>\n</ul>\n<hr>\n<h2 id=\"三-解決方案與架構調整\" class=\"article-h2\">三、解決方案與架構調整</h2><ol>\n<li><strong>保留 5 頁獨立垂直捲動與預熱雙重保險架構</strong></li>\n</ol>\n<ul>\n<li>維持現有 5 個分頁各自擁有獨立垂直捲動容器（<code>.swipe-page-pane</code>）的設計，並保留 <code>onMounted</code> 與跨頁跳轉時的 <code>img.decode()</code> 預熱邏輯作為初始載入加速保護，不退回共用單一 Banner 層的舊架構。</li>\n</ul>\n<ol>\n<li><strong>切換為硬體瞬時解碼的 JPG 格式與非同步解碼</strong></li>\n</ol>\n<ul>\n<li>移除 <code>src/App.vue</code> 手機版 5 個分頁 <code>.page-banner</code> 內的 <code>&lt;picture&gt;</code> 與 <code>/images/banner-beach.avif</code> 來源，直接改用單純的 <code>&lt;img src=\"/images/banner-beach.jpg\"&gt;</code> 標籤。</li>\n<li>將 5 張 Banner 圖片的解碼屬性由 <code>decoding=\"sync\"</code> 調整為 <code>decoding=\"async\"</code>，利用 iOS Safari 對 JPG 格式的原生硬體級瞬時解碼能力，避免滑動進場時卡住主畫面繪製。</li>\n</ul>\n<hr>\n<h2 id=\"四-驗證結果與最終效果\" class=\"article-h2\">四、驗證結果與最終效果</h2><ul>\n<li><strong>實機／功能驗證通過</strong>：<ul>\n<li><strong>左右雙向滑動表現</strong>：在手機版連續向左、向右滑動切換 5 個分頁時，Banner 圖片即時呈現，徹底消除短暫白底閃爍。</li>\n<li><strong>架構與操作穩定性</strong>：完整保留各分頁獨立的垂直捲動位置與既有圖片預熱機制，無需依賴深色假底色遮蔽，頁面滑動與標題顯示維持流暢穩定。</li>\n</ul>\n</li>\n</ul>\n",
+  "plainText": "一、問題現象 昨日修復後隔日冷啟動復發 ：前一日完成 img.decode() 預熱與 GPU 圖層設定後，當下實測正常，但隔日重新開啟網站時，手機版橫向滑動切換分頁的瞬間，Banner 區塊再次出現短暫白底閃爍。 雙向滑動觸發範圍擴大 ：不僅向左滑動會觸發閃白，向右滑動切換分頁時同樣出現 Banner 短暫露白後才顯示圖片的現象。 二、根本原因 iOS Safari 省電機制回收畫面外 AVIF 解碼結果 ：雖然頁面載入初期透過 img.decode() 將圖片預熱進顯存，但 iOS Safari 只要將分頁移出可視視窗一段時間，為了省電仍會主動釋放視窗外（offscreen）頁面的 AVIF 解碼快取。 AVIF 重新解碼延遲與同步阻塞 ：當使用者再次左右滑動、分頁重新進入視窗的瞬間，Safari 必須現場重新解碼 AVIF；由於 AVIF 解碼耗時較長，且原本使用 <picture> 搭配 decoding=\"sync\" 造成主執行緒排隊等待，在完成繪製前的約 0.1 秒空窗便直接露出底層白畫布。 三、解決方案與架構調整 保留 5 頁獨立垂直捲動與預熱雙重保險架構 維持現有 5 個分頁各自擁有獨立垂直捲動容器（ .swipe-page-pane ）的設計，並保留 onMounted 與跨頁跳轉時的 img.decode() 預熱邏輯作為初始載入加速保護，不退回共用單一 Banner 層的舊架構。 切換為硬體瞬時解碼的 JPG 格式與非同步解碼 移除 src/App.vue 手機版 5 個分頁 .page-banner 內的 <picture> 與 /images/banner-beach.avif 來源，直接改用單純的 <img src=\"/images/banner-beach.jpg\"> 標籤。 將 5 張 Banner 圖片的解碼屬性由 decoding=\"sync\" 調整為 decoding=\"async\" ，利用 iOS Safari 對 JPG 格式的原生硬體級瞬時解碼能力，避免滑動進場時卡住主畫面繪製。 四、驗證結果與最終效果 實機／功能驗證通過 ： 左右雙向滑動表現 ：在手機版連續向左、向右滑動切換 5 個分頁時，Banner 圖片即時呈現，徹底消除短暫白底閃爍。 架構與操作穩定性 ：完整保留各分頁獨立的垂直捲動位置與既有圖片預熱機制，無需依賴深色假底色遮蔽，頁面滑動與標題顯示維持流暢穩定。"
+}

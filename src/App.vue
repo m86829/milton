@@ -735,10 +735,7 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <picture>
-            <source srcset="/images/banner-beach.avif" type="image/avif" />
-            <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="sync" />
-          </picture>
+          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">關於我</h1>
         </div>
@@ -755,10 +752,7 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <picture>
-            <source srcset="/images/banner-beach.avif" type="image/avif" />
-            <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="sync" />
-          </picture>
+          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">解決方案</h1>
         </div>
@@ -775,10 +769,7 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <picture>
-            <source srcset="/images/banner-beach.avif" type="image/avif" />
-            <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="sync" />
-          </picture>
+          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">精選專案</h1>
         </div>
@@ -795,10 +786,7 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <picture>
-            <source srcset="/images/banner-beach.avif" type="image/avif" />
-            <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="sync" />
-          </picture>
+          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">個人作品</h1>
         </div>
@@ -815,10 +803,7 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <picture>
-            <source srcset="/images/banner-beach.avif" type="image/avif" />
-            <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="sync" />
-          </picture>
+          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">部落格</h1>
         </div>
