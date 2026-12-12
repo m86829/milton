@@ -154,21 +154,6 @@ function changeTabByIndex(index: number) {
     clickScrollTimer = setTimeout(() => {
       isClickScrolling = false
       scrollerRef.value?.classList.remove('is-programmatic-scrolling')
-
-      // 跨頁跳轉落地後，強制預熱「左側相鄰頁」與「當前頁」的 Banner 圖層，防止後續左滑閃白底
-      ;[index - 1, index].forEach((targetIdx) => {
-        if (targetIdx < 0 || targetIdx >= tabs.length) return
-        const pane = getActivePaneEl(targetIdx)
-        const banner = pane?.querySelector<HTMLElement>('.page-banner')
-        const img = pane?.querySelector<HTMLImageElement>('.pane-banner-img')
-        if (img && typeof img.decode === 'function') {
-          img.decode().catch(() => {})
-        }
-        if (banner) {
-          banner.style.willChange = 'transform'
-          void banner.offsetHeight
-        }
-      })
     }, scrollDuration)
 
     // 若點擊的是「目前已經在看的分頁」或頂部導覽列，貼心平滑捲回該分頁最上方
@@ -377,13 +362,6 @@ onMounted(() => {
       scrollerRef.value.scrollLeft = activeTabIndex.value * scrollerRef.value.clientWidth
     }
     syncBottomNavState()
-
-    // 強制將各分頁 Banner 圖片預先解碼推進 GPU 顯存
-    document.querySelectorAll<HTMLImageElement>('.pane-banner-img').forEach((img) => {
-      if (typeof img.decode === 'function') {
-        img.decode().catch(() => {})
-      }
-    })
   })
 
   // 背景喚醒 Render 伺服器
@@ -735,7 +713,6 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">關於我</h1>
         </div>
@@ -752,7 +729,6 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">解決方案</h1>
         </div>
@@ -769,7 +745,6 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">精選專案</h1>
         </div>
@@ -786,7 +761,6 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">個人作品</h1>
         </div>
@@ -803,7 +777,6 @@ async function handleSendMessage(fromQuickChip = false) {
         @touchmove="handlePaneTouchMove"
       >
         <div class="page-banner">
-          <img src="/images/banner-beach.jpg" alt="" class="pane-banner-img" loading="eager" decoding="async" />
           <div class="banner-overlay"></div>
           <h1 class="banner-title">部落格</h1>
         </div>
@@ -1009,7 +982,7 @@ async function handleSendMessage(fromQuickChip = false) {
   box-sizing: border-box;
 }
 
-/* 🌟 手機版 App Shell：鎖定外層 100dvh 滿版視窗，鎖死邊界並還原乾淨 #f8fafc 底色 */
+/* 🌟 手機版 App Shell：鎖定外層 100dvh 滿版視窗，並在 Banner 對應高度（89px~209px）鋪設海灘主色調托底，消除 iOS 快速甩動圖塊空窗白底 */
 .designer-layout.mobile-app-shell {
   position: fixed;
   inset: 0;
@@ -1019,7 +992,15 @@ async function handleSendMessage(fromQuickChip = false) {
   overscroll-behavior: none;
   display: flex;
   flex-direction: column;
-  background-color: #f8fafc;
+  background: linear-gradient(
+    to bottom,
+    #f8fafc 0px,
+    #f8fafc 89px,
+    #36536c 89px,
+    #45647c 209px,
+    #f8fafc 209px,
+    #f8fafc 100%
+  );
 }
 
 /* 🌟 桌機版單頁容器：乾淨獨立，沒有水平並排 */
@@ -1175,43 +1156,10 @@ async function handleSendMessage(fromQuickChip = false) {
     opacity: 1 !important;
   }
 
-  /* 每個獨立分頁內的 Banner（僅針對 120px 小區塊啟用 translate3d(0,0,0) GPU 圖層駐留，零 JS 計算、交界處零抖動） */
+  /* 每個獨立分頁內的 Banner：直接沿用 style.css 單一共用背景圖紋理，不建立多餘 GPU 圖層 */
   .swipe-page-pane .page-banner {
-    position: relative;
     margin-top: 89px;
     height: 120px;
-    overflow: hidden;
-    background: #2c4257 !important;
-    will-change: transform;
-    transform: translate3d(0, 0, 0);
-    -webkit-transform: translate3d(0, 0, 0);
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
-  }
-
-  .swipe-page-pane .pane-banner-img {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center 44%;
-    display: block;
-    transform: translate3d(0, 0, 0);
-    -webkit-transform: translate3d(0, 0, 0);
-    backface-visibility: hidden;
-    -webkit-backface-visibility: hidden;
-  }
-
-  .swipe-page-pane .banner-overlay {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background: linear-gradient(180deg, rgba(15, 23, 42, 0.32) 0%, rgba(15, 23, 42, 0.45) 100%) !important;
-    pointer-events: none;
-    transform: translate3d(0, 0, 0);
-    -webkit-transform: translate3d(0, 0, 0);
   }
 
   /* 確保各分頁 Banner 下方的內容區與頁尾都有冷調微灰白實體底色 */
@@ -1219,17 +1167,6 @@ async function handleSendMessage(fromQuickChip = false) {
     background-color: #f8fafc;
     position: relative;
     z-index: 1;
-  }
-
-  .swipe-page-pane .banner-title {
-    position: relative;
-    z-index: 2;
-    color: #ffffff !important;
-    font-size: 1.9rem;
-    letter-spacing: 3px;
-    line-height: 1;
-    transform: translate3d(0, 0, 0);
-    -webkit-transform: translate3d(0, 0, 0);
   }
 
   .swipe-page-pane .site-footer {

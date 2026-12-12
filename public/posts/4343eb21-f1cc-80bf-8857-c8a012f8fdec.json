@@ -1,0 +1,33 @@
+{
+  "id": "4343eb21-f1cc-80bf-8857-c8a012f8fdec",
+  "title": "Banner閃白底最終妥協方案",
+  "subtitle": "",
+  "category": "個人網站",
+  "date": "2026-12-12",
+  "status": "完成",
+  "color": "#15803D",
+  "toc": [
+    {
+      "id": "一-問題現象",
+      "text": "一、問題現象",
+      "level": 2
+    },
+    {
+      "id": "二-根本原因",
+      "text": "二、根本原因",
+      "level": 2
+    },
+    {
+      "id": "三-方案評估與最終決策",
+      "text": "三、方案評估與最終決策",
+      "level": 2
+    },
+    {
+      "id": "四-驗證結果與最終效果",
+      "text": "四、驗證結果與最終效果",
+      "level": 2
+    }
+  ],
+  "htmlContent": "<h2 id=\"一-問題現象\" class=\"article-h2\">一、問題現象</h2><ol>\n<li><strong>快速左右甩動仍出現瞬間白底</strong>：即使已將手機版 5 個分頁改為單一 CSS <code>background-image</code> 共用紋理，並測試過相鄰分頁 <code>2px</code> 至 <code>28px</code> 的負邊距微重疊，在 iPhone 上進行快速、連續的左右暴力滑動時，畫面交界處與新進場分頁區域仍會出現短暫的白底空窗。</li>\n<li><strong>微重疊與格式調整無法消除</strong>：實測證實此現象並非兩頁間的排版縫隙，亦非單純圖片格式（AVIF 或 JPG）解碼速度所致。</li>\n</ol>\n<hr>\n<h2 id=\"二-根本原因\" class=\"article-h2\">二、根本原因</h2><ul>\n<li><strong>iOS Safari 系統級捲動圖塊排程限制（Tile Checkerboarding）</strong>：在目前「外層 <code>overflow-x: scroll</code> 橫向捲動容器包裹內層 5 個 <code>overflow-y: auto</code> 獨立垂直捲動分頁」的架構下，iOS Safari（WebKit）底層渲染引擎為了節省記憶體與電力，僅會預先光柵化（Rasterize）目前可視視窗（<code>0～100vw</code>）內的圖塊，並對離屏的獨立捲動容器進行圖塊回收。</li>\n<li><strong>快速位移超越背景繪製速度</strong>：當手指快速左右甩動時，頁面位移速度超過 Safari 臨時在背景將離屏容器畫入 GPU 圖塊的速度；在繪製完成前的數十毫秒空窗期，瀏覽器只能先顯示底層預設畫布顏色，屬於 WebKit 原生捲動容器的系統設計機制。</li>\n</ul>\n<hr>\n<h2 id=\"三-方案評估與最終決策\" class=\"article-h2\">三、方案評估與最終決策</h2><ol>\n<li><strong>評估替代重構方案（放棄）</strong></li>\n</ol>\n<ul>\n<li>若要從渲染引擎層級徹底消除此圖塊空窗，必須捨棄原生的 <code>overflow-x: scroll</code>，改以 JavaScript 手勢監聽搭配 GPU <code>transform: translate3d</code> 自幹橫向切換與合成層駐留；但此舉工程成本高，且容易衍生慣性阻尼、邊界鎖定、雙指縮放與 iOS 橡皮筋等新邊界問題，性價比不佳。</li>\n</ul>\n<ol>\n<li><strong>最終定案：局部深藍漸層托底條（最省事且零副作用）</strong></li>\n</ol>\n<ul>\n<li><strong>架構取捨</strong>：經過綜合評估，保留現有原生 <code>overflow-x: scroll</code> 流暢手感與「單一 CSS <code>background-image</code> 共用紋理」的精簡結構，不在 HTML 中堆疊多餘 <code>&lt;img&gt;</code> 與實驗性負邊距重疊。</li>\n<li><strong>精準底色過渡</strong>：在 <code>src/App.vue</code> 的 <code>.designer-layout.mobile-app-shell</code> 外層容器上，僅針對頂部 Banner 對應的高度區間（<code>89px～209px</code>）設定貼近海灘圖片主色調的深藍灰漸層底色（<code>#36536c</code> 至 <code>#45647c</code>），其餘內容區域維持 <code>#f8fafc</code> 微灰白。</li>\n<li><strong>決策結論</strong>：雖然在底層加設托底色並非最理想的純架構解法，但考量根本問題源於 iOS Safari 系統設計本就如此，此做法實作成本最低、無任何互動副作用，是現階段最務實且可接受的最優解。</li>\n</ul>\n<hr>\n<h2 id=\"四-驗證結果與最終效果\" class=\"article-h2\">四、驗證結果與最終效果</h2><ul>\n<li><strong>實機／功能驗證通過</strong>：<ul>\n<li><strong>視覺過渡與滑動體驗</strong>：在手機版快速左右甩動切換 5 個分頁時，即使遇上 WebKit 圖塊繪製的極短空窗，露出的也是與海灘 Banner 色調一致的深藍灰漸層，有效消除刺眼白底，整體滑動切換維持平滑自然。</li>\n<li><strong>程式碼與樣式收斂</strong>：移除實驗性的 <code>28px</code> 相鄰微重疊與重複 <code>&lt;img&gt;</code> 標籤，並維持開啟 AI 聊天室時自動恢復純白背景的相容性，確保全站功能穩定無副作用。</li>\n</ul>\n</li>\n</ul>\n",
+  "plainText": "一、問題現象 快速左右甩動仍出現瞬間白底 ：即使已將手機版 5 個分頁改為單一 CSS background-image 共用紋理，並測試過相鄰分頁 2px 至 28px 的負邊距微重疊，在 iPhone 上進行快速、連續的左右暴力滑動時，畫面交界處與新進場分頁區域仍會出現短暫的白底空窗。 微重疊與格式調整無法消除 ：實測證實此現象並非兩頁間的排版縫隙，亦非單純圖片格式（AVIF 或 JPG）解碼速度所致。 二、根本原因 iOS Safari 系統級捲動圖塊排程限制（Tile Checkerboarding） ：在目前「外層 overflow-x: scroll 橫向捲動容器包裹內層 5 個 overflow-y: auto 獨立垂直捲動分頁」的架構下，iOS Safari（WebKit）底層渲染引擎為了節省記憶體與電力，僅會預先光柵化（Rasterize）目前可視視窗（ 0～100vw ）內的圖塊，並對離屏的獨立捲動容器進行圖塊回收。 快速位移超越背景繪製速度 ：當手指快速左右甩動時，頁面位移速度超過 Safari 臨時在背景將離屏容器畫入 GPU 圖塊的速度；在繪製完成前的數十毫秒空窗期，瀏覽器只能先顯示底層預設畫布顏色，屬於 WebKit 原生捲動容器的系統設計機制。 三、方案評估與最終決策 評估替代重構方案（放棄） 若要從渲染引擎層級徹底消除此圖塊空窗，必須捨棄原生的 overflow-x: scroll ，改以 JavaScript 手勢監聽搭配 GPU transform: translate3d 自幹橫向切換與合成層駐留；但此舉工程成本高，且容易衍生慣性阻尼、邊界鎖定、雙指縮放與 iOS 橡皮筋等新邊界問題，性價比不佳。 最終定案：局部深藍漸層托底條（最省事且零副作用） 架構取捨 ：經過綜合評估，保留現有原生 overflow-x: scroll 流暢手感與「單一 CSS background-image 共用紋理」的精簡結構，不在 HTML 中堆疊多餘 <img> 與實驗性負邊距重疊。 精準底色過渡 ：在 src/App.vue 的 .designer-layout.mobile-app-shell 外層容器上，僅針對頂部 Banner 對應的高度區間（ 89px～209px ）設定貼近海灘圖片主色調的深藍灰漸層底色（ #36536c 至 #45647c ），其餘內容區域維持 #f8fafc 微灰白。 決策結論 ：雖然在底層加設托底色並非最理想的純架構解法，但考量根本問題源於 iOS Safari 系統設計本就如此，此做法實作成本最低、無任何互動副作用，是現階段最務實且可接受的最優解。 四、驗證結果與最終效果 實機／功能驗證通過 ： 視覺過渡與滑動體驗 ：在手機版快速左右甩動切換 5 個分頁時，即使遇上 WebKit 圖塊繪製的極短空窗，露出的也是與海灘 Banner 色調一致的深藍灰漸層，有效消除刺眼白底，整體滑動切換維持平滑自然。 程式碼與樣式收斂 ：移除實驗性的 28px 相鄰微重疊與重複 <img> 標籤，並維持開啟 AI 聊天室時自動恢復純白背景的相容性，確保全站功能穩定無副作用。"
+}

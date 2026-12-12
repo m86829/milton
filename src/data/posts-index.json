@@ -1,7 +1,16 @@
 [
   {
+    "id": "4343eb21-f1cc-80bf-8857-c8a012f8fdec",
+    "title": "Banner閃白底最終妥協方案",
+    "subtitle": "",
+    "category": "個人網站",
+    "date": "2026-12-12",
+    "status": "完成",
+    "color": "#15803D"
+  },
+  {
     "id": "4323eb21-f1cc-8099-9f66-d89044232508",
-    "title": "發現隔天Banner復發閃白底之問題",
+    "title": "Banner復發閃白底之問題(待觀察)",
     "subtitle": "",
     "category": "個人網站",
     "date": "2026-12-10",
